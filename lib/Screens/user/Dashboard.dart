@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
+import 'package:cybershield_ai/core/utils/history_date_utils.dart';
+import 'package:cybershield_ai/data/models/scan_history_item.dart';
 import 'package:cybershield_ai/Screens/user/Profile.dart';
 import 'package:cybershield_ai/Screens/user/CallHistory.dart';
 import 'package:cybershield_ai/Screens/user/SmSHistory.dart';
 import 'package:cybershield_ai/Screens/user/Image_Detection.dart';
-import 'package:cybershield_ai/Screens/user/Notifications.dart';
+import 'package:cybershield_ai/features/dashboard/dashboard_controller.dart';
 import 'dart:math' as math;
+import 'package:provider/provider.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({Key? key}) : super(key: key);
+  const DashboardScreen({super.key});
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -16,7 +19,17 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<DashboardController>(context, listen: false).load();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final dashboardController = Provider.of<DashboardController>(context);
+
     return Scaffold(
       backgroundColor: AppColors.brandNavy,
       body: Stack(
@@ -37,31 +50,49 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 _buildHeader(),
                 // Scrollable content
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 20),
-                        // Scam Detection Stats
-                        _buildScamDetectionStats(),
-                        const SizedBox(height: 24),
-                        // Performance Graph Section
-                        _buildPerformanceSection(),
-                        const SizedBox(height: 24),
-                        // AI Detection Card
-                        _buildAIDetectionCard(),
-                        const SizedBox(height: 24),
-                        // Quick Links
-                        _buildQuickLinks(),
-                        const SizedBox(height: 24),
-                        // Recent Activity
-                        _buildRecentActivity(),
-                        const SizedBox(height: 24),
-                        // User Engagement Prompt
-                        _buildUserEngagementCard(),
-                        const SizedBox(height: 24),
-                      ],
+                  child: RefreshIndicator(
+                    onRefresh: () async {
+                      await Provider.of<DashboardController>(
+                        context,
+                        listen: false,
+                      ).load();
+                    },
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 20),
+                          if (dashboardController.errorMessage != null)
+                            _buildErrorBanner(
+                              dashboardController.errorMessage!,
+                            ),
+                          if (dashboardController.isLoading)
+                            const Padding(
+                              padding: EdgeInsets.only(bottom: 20),
+                              child: Center(child: CircularProgressIndicator()),
+                            ),
+                          // Scam Detection Stats
+                          _buildScamDetectionStats(dashboardController),
+                          const SizedBox(height: 24),
+                          // Performance Graph Section
+                          _buildPerformanceSection(dashboardController),
+                          const SizedBox(height: 24),
+                          // AI Detection Card
+                          _buildAIDetectionCard(dashboardController),
+                          const SizedBox(height: 24),
+                          // Quick Links
+                          _buildQuickLinks(),
+                          const SizedBox(height: 24),
+                          // Recent Activity
+                          _buildRecentActivity(dashboardController),
+                          const SizedBox(height: 24),
+                          // User Engagement Prompt
+                          _buildUserEngagementCard(),
+                          const SizedBox(height: 24),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -135,40 +166,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ],
             ),
           ),
-          // Notification icon
-          IconButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const NotificationsScreen()),
-              );
-            },
-            icon: Stack(
-              children: [
-                Icon(
-                  Icons.notifications_outlined,
-                  color: AppColors.trustWhite,
-                  size: 26,
-                ),
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  child: Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: AppColors.threatRed,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.brandNavy,
-                        width: 2,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
           // Profile icon
           IconButton(
             onPressed: () {
@@ -188,7 +185,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildScamDetectionStats() {
+  Widget _buildErrorBanner(String message) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.warningAmber.withOpacity(0.2),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.warningAmber.withOpacity(0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.info_outline,
+            color: AppColors.warningAmber,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(color: AppColors.trustWhite, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScamDetectionStats(DashboardController controller) {
+    final metrics = controller.metrics;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -206,29 +234,62 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Expanded(
               child: _buildStatCard(
                 icon: Icons.phone_disabled_outlined,
-                value: '127',
-                label: 'Scam Calls',
+                value: metrics.totalScans.toString(),
+                label: 'Total Scans',
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _buildStatCard(
                 icon: Icons.message_outlined,
-                value: '89',
-                label: 'Scam SMS',
+                value: metrics.totalScamDetections.toString(),
+                label: 'Scam Detections',
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _buildStatCard(
-                icon: Icons.image_outlined,
-                value: '43',
-                label: 'Fake Images',
+                icon: Icons.check_circle_outline,
+                value: metrics.totalSafeDetections.toString(),
+                label: 'Safe Detections',
               ),
             ),
           ],
         ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _buildMiniStatChip(
+              'Scam Rate',
+              '${metrics.scamRatePercent.toStringAsFixed(1)}%',
+            ),
+            _buildMiniStatChip('SMS', metrics.smsCount.toString()),
+            _buildMiniStatChip('Calls', metrics.callCount.toString()),
+            _buildMiniStatChip('Images', metrics.imageCount.toString()),
+          ],
+        ),
       ],
+    );
+  }
+
+  Widget _buildMiniStatChip(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.trustWhite.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.brandCyan.withOpacity(0.3)),
+      ),
+      child: Text(
+        '$label: $value',
+        style: TextStyle(
+          color: AppColors.trustWhite.withOpacity(0.9),
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 
@@ -263,11 +324,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       child: Column(
         children: [
-          Icon(
-            icon,
-            color: AppColors.brandCyan,
-            size: 32,
-          ),
+          Icon(icon, color: AppColors.brandCyan, size: 32),
           const SizedBox(height: 10),
           Text(
             value,
@@ -292,7 +349,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildPerformanceSection() {
+  Widget _buildPerformanceSection(DashboardController controller) {
+    final metrics = controller.metrics;
+    final total = metrics.totalScans;
+    final safePct = total == 0
+        ? 0.0
+        : ((metrics.totalSafeDetections / total) * 100);
+    final suspiciousPct = total == 0
+        ? 0.0
+        : ((metrics.totalSuspiciousDetections / total) * 100);
+    final threatPct = metrics.scamRatePercent;
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -332,7 +399,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.brandCyan.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(8),
@@ -358,9 +428,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 height: 120,
                 child: CustomPaint(
                   painter: _PieChartPainter(
-                    safe: 65,
-                    suspicious: 25,
-                    threat: 10,
+                    safe: safePct,
+                    suspicious: suspiciousPct,
+                    threat: threatPct,
                   ),
                 ),
               ),
@@ -373,22 +443,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     _buildLegendItem(
                       color: AppColors.safeGreen,
                       label: 'Safe',
-                      percentage: '65%',
-                      count: '165',
+                      percentage: '${safePct.toStringAsFixed(1)}%',
+                      count: metrics.totalSafeDetections.toString(),
                     ),
                     const SizedBox(height: 10),
                     _buildLegendItem(
                       color: AppColors.warningAmber,
                       label: 'Suspicious',
-                      percentage: '25%',
-                      count: '64',
+                      percentage: '${suspiciousPct.toStringAsFixed(1)}%',
+                      count: metrics.totalSuspiciousDetections.toString(),
                     ),
                     const SizedBox(height: 10),
                     _buildLegendItem(
                       color: AppColors.threatRed,
                       label: 'Threat',
-                      percentage: '10%',
-                      count: '30',
+                      percentage: '${threatPct.toStringAsFixed(1)}%',
+                      count: metrics.totalScamDetections.toString(),
                     ),
                   ],
                 ),
@@ -396,8 +466,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 20),
-          // Bar chart
-          _buildBarChart(),
+          _buildBarChart(<String, int>{
+            'SMS': metrics.smsCount,
+            'Calls': metrics.callCount,
+            'Images': metrics.imageCount,
+            'Scam': metrics.totalScamDetections,
+            'Safe': metrics.totalSafeDetections,
+          }),
         ],
       ),
     );
@@ -442,17 +517,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildBarChart() {
-    final days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    final values = [42, 58, 35, 62, 48, 55, 38];
-    final maxValue = values.reduce(math.max).toDouble();
+  Widget _buildBarChart(Map<String, int> buckets) {
+    final labels = buckets.keys.toList(growable: false);
+    final values = buckets.values.toList(growable: false);
+    final rawMax = values.isEmpty ? 0.0 : values.reduce(math.max).toDouble();
+    final maxValue = rawMax <= 0 ? 1.0 : rawMax;
 
     return Column(
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.end,
-          children: List.generate(7, (index) {
+          children: List.generate(labels.length, (index) {
             final height = (values[index] / maxValue) * 80;
             return Column(
               children: [
@@ -482,7 +558,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  days[index],
+                  labels[index],
                   style: TextStyle(
                     color: AppColors.mutedSteel,
                     fontSize: 11,
@@ -497,7 +573,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildAIDetectionCard() {
+  Widget _buildAIDetectionCard(DashboardController controller) {
+    final metrics = controller.metrics;
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -571,7 +649,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                 child: _buildDetectionResult(
                   label: 'Real Images',
-                  count: '234',
+                  count: metrics.totalSafeDetections.toString(),
                   color: AppColors.safeGreen,
                   icon: Icons.check_circle_outline,
                 ),
@@ -579,8 +657,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const SizedBox(width: 16),
               Expanded(
                 child: _buildDetectionResult(
-                  label: 'Fake Images',
-                  count: '43',
+                  label: 'Threat Hits',
+                  count: metrics.totalScamDetections.toString(),
                   color: AppColors.threatRed,
                   icon: Icons.cancel_outlined,
                 ),
@@ -591,11 +669,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           // Accuracy indicator
           Row(
             children: [
-              Icon(
-                Icons.speed,
-                color: AppColors.brandCyan,
-                size: 18,
-              ),
+              Icon(Icons.speed, color: AppColors.brandCyan, size: 18),
               const SizedBox(width: 8),
               Text(
                 'Detection Accuracy: ',
@@ -606,7 +680,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
               Text(
-                '98.5%',
+                '${(100 - metrics.scamRatePercent).clamp(0, 100).toStringAsFixed(1)}%',
                 style: TextStyle(
                   color: AppColors.safeGreen,
                   fontSize: 13,
@@ -615,6 +689,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 10),
+          if (metrics.latestSms != null)
+            Text(
+              'Latest SMS: ${metrics.latestSms!.contentPreview}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
+            ),
+          if (metrics.latestCall != null)
+            Text(
+              'Latest Call: ${metrics.latestCall!.contentPreview}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
+            ),
+          if (metrics.latestImage != null)
+            Text(
+              'Latest Image: ${metrics.latestImage!.contentPreview}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
+            ),
         ],
       ),
     );
@@ -631,18 +727,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       decoration: BoxDecoration(
         color: color.withOpacity(0.1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: color.withOpacity(0.3),
-          width: 1,
-        ),
+        border: Border.all(color: color.withOpacity(0.3), width: 1),
       ),
       child: Column(
         children: [
-          Icon(
-            icon,
-            color: color,
-            size: 28,
-          ),
+          Icon(icon, color: color, size: 28),
           const SizedBox(height: 8),
           Text(
             count,
@@ -688,7 +777,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (context) => const CallHistoryScreen()),
+                    MaterialPageRoute(
+                      builder: (context) => const CallHistoryScreen(),
+                    ),
                   );
                 },
               ),
@@ -701,7 +792,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (context) => const SMSHistoryScreen()),
+                    MaterialPageRoute(
+                      builder: (context) => const SMSHistoryScreen(),
+                    ),
                   );
                 },
               ),
@@ -714,7 +807,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (context) => const ImageDetectionScreen()),
+                    MaterialPageRoute(
+                      builder: (context) => const ImageDetectionScreen(),
+                    ),
                   );
                 },
               ),
@@ -727,7 +822,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (context) => const ProfileScreen()),
+                    MaterialPageRoute(
+                      builder: (context) => const ProfileScreen(),
+                    ),
                   );
                 },
               ),
@@ -772,11 +869,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         child: Column(
           children: [
-            Icon(
-              icon,
-              color: AppColors.brandCyan,
-              size: 32,
-            ),
+            Icon(icon, color: AppColors.brandCyan, size: 32),
             const SizedBox(height: 8),
             Text(
               label,
@@ -792,44 +885,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildRecentActivity() {
-    final activities = [
-      {
-        'type': 'call',
-        'title': 'Scam call blocked',
-        'subtitle': '+1 (555) 123-4567',
-        'time': '2 mins ago',
-        'status': 'threat',
-      },
-      {
-        'type': 'sms',
-        'title': 'Suspicious SMS detected',
-        'subtitle': 'Click link to claim prize...',
-        'time': '15 mins ago',
-        'status': 'warning',
-      },
-      {
-        'type': 'image',
-        'title': 'Fake image identified',
-        'subtitle': 'AI-generated content',
-        'time': '1 hour ago',
-        'status': 'threat',
-      },
-      {
-        'type': 'call',
-        'title': 'Safe call verified',
-        'subtitle': '+1 (555) 987-6543',
-        'time': '2 hours ago',
-        'status': 'safe',
-      },
-      {
-        'type': 'sms',
-        'title': 'Scam SMS blocked',
-        'subtitle': 'Your account will be...',
-        'time': '3 hours ago',
-        'status': 'threat',
-      },
-    ];
+  Widget _buildRecentActivity(DashboardController controller) {
+    final activities = controller.metrics.recentAlerts;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -870,7 +927,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
               TextButton(
-                onPressed: () {},
+                onPressed: () =>
+                    Provider.of<DashboardController>(context, listen: false)
+                        .load(),
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.brandCyan,
                   padding: EdgeInsets.zero,
@@ -878,25 +937,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 child: Text(
-                  'View All',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  'Refresh',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          ...activities.map((activity) => _buildActivityItem(activity)),
+          if (activities.isEmpty)
+            Text(
+              'No recent alerts yet.',
+              style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
+            )
+          else
+            ...activities.map((activity) => _buildActivityItem(activity)),
         ],
       ),
     );
   }
 
-  Widget _buildActivityItem(Map<String, String> activity) {
+  Widget _buildActivityItem(ScanHistoryItem item) {
+    final type = item.type;
+    final riskLevel = item.riskLevel.toLowerCase();
+
     IconData icon;
-    switch (activity['type']) {
+    switch (type) {
       case 'call':
         icon = Icons.phone_outlined;
         break;
@@ -911,14 +976,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     Color statusColor;
-    switch (activity['status']) {
-      case 'safe':
+    switch (riskLevel) {
+      case 'low':
         statusColor = AppColors.safeGreen;
         break;
-      case 'warning':
+      case 'medium':
         statusColor = AppColors.warningAmber;
         break;
-      case 'threat':
+      case 'high':
         statusColor = AppColors.threatRed;
         break;
       default:
@@ -935,11 +1000,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               color: statusColor.withOpacity(0.1),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(
-              icon,
-              color: statusColor,
-              size: 20,
-            ),
+            child: Icon(icon, color: statusColor, size: 20),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -947,7 +1008,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  activity['title']!,
+                  type == 'call' ? 'Call alert detected' : 'SMS alert detected',
                   style: TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 14,
@@ -956,7 +1017,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  activity['subtitle']!,
+                  item.contentPreview.toString(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -969,7 +1030,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           Text(
-            activity['time']!,
+            '${formatClockTime(item.timestamp)} • ${historyDateLabel(item.timestamp)}',
             style: TextStyle(
               color: AppColors.mutedSteel,
               fontSize: 11,
@@ -1130,6 +1191,14 @@ class _PieChartPainter extends CustomPainter {
     final radius = math.min(size.width, size.height) / 2;
 
     final total = safe + suspicious + threat;
+    if (total <= 0) {
+      final paint = Paint()
+        ..color = AppColors.mutedSteel.withOpacity(0.2)
+        ..style = PaintingStyle.fill;
+      canvas.drawCircle(center, radius, paint);
+      return;
+    }
+
     final safeAngle = (safe / total) * 2 * math.pi;
     final suspiciousAngle = (suspicious / total) * 2 * math.pi;
     final threatAngle = (threat / total) * 2 * math.pi;

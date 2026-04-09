@@ -45,5 +45,9 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>CyberShield AI uses microphone access to convert speech into transcript chunks for scam risk analysis.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>CyberShield AI uses speech recognition to generate transcript chunks for call scam detection.</string>
 </dict>
 </plist>

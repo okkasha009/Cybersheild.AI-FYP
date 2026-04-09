@@ -5,19 +5,23 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Configure Kotlin JVM toolchain to target Java 17
+kotlin {
+    jvmToolchain(17)
+}
+
 android {
     namespace = "com.example.cybershield_ai"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
-    }
+    // Kotlin JVM target is configured via the jvmToolchain above
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
@@ -42,3 +46,23 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+  // Import the Firebase BoM
+  implementation(platform("com.google.firebase:firebase-bom:34.7.0"))
+
+    // Required by call_log for Java 8+ APIs on older Android runtimes.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+
+
+  // TODO: Add the dependencies for Firebase products you want to use
+  // When using the BoM, don't specify versions in Firebase dependencies
+  implementation("com.google.firebase:firebase-analytics")
+
+
+  // Add the dependencies for any other desired Firebase products
+  // https://firebase.google.com/docs/android/setup#available-libraries
+}
+
+// Apply the Google services plugin (uses classpath declared in project buildscript)
+apply(plugin = "com.google.gms.google-services")

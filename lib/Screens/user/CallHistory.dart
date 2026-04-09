@@ -1,114 +1,95 @@
-import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
-import 'package:cybershield_ai/Screens/user/MainNavigation.dart';
+import 'package:cybershield_ai/core/utils/history_date_utils.dart';
+import 'package:cybershield_ai/data/models/device_logs.dart';
+import 'package:cybershield_ai/data/models/scan_history_item.dart';
+import 'package:cybershield_ai/features/calls/call_monitoring_controller.dart';
+import 'package:cybershield_ai/features/settings/settings_controller.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 class CallHistoryScreen extends StatefulWidget {
-  const CallHistoryScreen({Key? key}) : super(key: key);
+  const CallHistoryScreen({super.key});
 
   @override
   State<CallHistoryScreen> createState() => _CallHistoryScreenState();
 }
 
 class _CallHistoryScreenState extends State<CallHistoryScreen> {
-  bool _isDetectionActive = true;
   String _selectedDateFilter = 'All Time';
   String _selectedScamFilter = 'All Calls';
+  final TextEditingController _phoneController = TextEditingController();
+  final TextEditingController _chunkController = TextEditingController();
+  final Map<String, TextEditingController> _transcriptControllers =
+      <String, TextEditingController>{};
+  bool _warningDialogOpen = false;
+  bool _transcriptDialogOpen = false;
+  String? _lastHandledError;
+  CallMonitoringController? _boundController;
 
-  final List<Map<String, dynamic>> _callLogs = [
-    {
-      'name': 'Unknown Caller',
-      'number': '+1 (555) 123-4567',
-      'duration': '0:15',
-      'time': '10:30 AM',
-      'date': 'Today',
-      'isScam': true,
-      'hasRecording': true,
-      'callType': 'incoming',
-    },
-    {
-      'name': 'John Smith',
-      'number': '+1 (555) 987-6543',
-      'duration': '5:42',
-      'time': '9:15 AM',
-      'date': 'Today',
-      'isScam': false,
-      'hasRecording': true,
-      'callType': 'outgoing',
-    },
-    {
-      'name': 'Scam Alert',
-      'number': '+1 (555) 666-7777',
-      'duration': '0:08',
-      'time': '8:45 AM',
-      'date': 'Today',
-      'isScam': true,
-      'hasRecording': true,
-      'callType': 'incoming',
-    },
-    {
-      'name': 'Sarah Johnson',
-      'number': '+1 (555) 234-5678',
-      'duration': '12:30',
-      'time': '2:20 PM',
-      'date': 'Yesterday',
-      'isScam': false,
-      'hasRecording': false,
-      'callType': 'incoming',
-    },
-    {
-      'name': 'Unknown',
-      'number': '+1 (555) 888-9999',
-      'duration': '0:05',
-      'time': '11:30 AM',
-      'date': 'Yesterday',
-      'isScam': true,
-      'hasRecording': true,
-      'callType': 'missed',
-    },
-    {
-      'name': 'Michael Brown',
-      'number': '+1 (555) 345-6789',
-      'duration': '8:15',
-      'time': '4:45 PM',
-      'date': '2 days ago',
-      'isScam': false,
-      'hasRecording': true,
-      'callType': 'outgoing',
-    },
-    {
-      'name': 'Spam Risk',
-      'number': '+1 (555) 111-2222',
-      'duration': '0:12',
-      'time': '3:10 PM',
-      'date': '2 days ago',
-      'isScam': true,
-      'hasRecording': true,
-      'callType': 'incoming',
-    },
-  ];
+  TextEditingController getController(String callId) {
+    return _transcriptControllers.putIfAbsent(
+      callId,
+      () => TextEditingController(),
+    );
+  }
 
-  List<Map<String, dynamic>> get _filteredCallLogs {
-    return _callLogs.where((call) {
-      // Filter by scam status
-      if (_selectedScamFilter == 'Scam Only' && !call['isScam']) return false;
-      if (_selectedScamFilter == 'Safe Only' && call['isScam']) return false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<CallMonitoringController>(
+        context,
+        listen: false,
+      ).checkBackendHealth();
+      Provider.of<CallMonitoringController>(
+        context,
+        listen: false,
+      ).loadHistory();
+      Provider.of<CallMonitoringController>(
+        context,
+        listen: false,
+      ).ensureCallPermissionsAndLoad(forceRequest: true);
+      Provider.of<SettingsController>(context, listen: false).load();
+    });
+  }
 
-      // Filter by date
-      if (_selectedDateFilter == 'Today' && call['date'] != 'Today') return false;
-      if (_selectedDateFilter == 'Yesterday' && call['date'] != 'Yesterday')
-        return false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final controller = Provider.of<CallMonitoringController>(
+      context,
+      listen: false,
+    );
+    if (!identical(_boundController, controller)) {
+      _boundController?.removeListener(_onControllerUpdated);
+      _boundController = controller;
+      _boundController?.addListener(_onControllerUpdated);
+      _onControllerUpdated();
+    }
+  }
 
-      return true;
-    }).toList();
+  @override
+  void dispose() {
+    _boundController?.removeListener(_onControllerUpdated);
+    _phoneController.dispose();
+    _chunkController.dispose();
+    for (final controller in _transcriptControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final callController = Provider.of<CallMonitoringController>(context);
+    final settingsController = Provider.of<SettingsController>(context);
+    final keyboardInset = MediaQuery.of(context).viewInsets.bottom;
+
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       backgroundColor: AppColors.brandNavy,
       body: Stack(
         children: [
-          // Subtle digital circuit background
           Positioned.fill(
             child: CustomPaint(
               painter: _CircuitPainter(
@@ -116,21 +97,52 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
               ),
             ),
           ),
-          // Main content
           SafeArea(
-            child: Column(
-              children: [
-                // Header
-                _buildHeader(),
-                // Detection Toggle and Stats
-                _buildDetectionToggle(),
-                // Filters
-                _buildFilters(),
-                // Call Logs
-                Expanded(
-                  child: _buildCallLogs(),
+            child: GestureDetector(
+              onTap: () => FocusScope.of(context).unfocus(),
+              child: RefreshIndicator(
+                onRefresh: () async {
+                  final controller = Provider.of<CallMonitoringController>(
+                    context,
+                    listen: false,
+                  );
+                  await controller.loadHistory();
+                  await controller.ensureCallPermissionsAndLoad();
+                  if (controller.hasCallLogPermission) {
+                    await controller.loadDeviceCallLogs();
+                  }
+                },
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildHeader(
+                        callController.hasCallLogPermission
+                            ? callController.deviceCallLogs.length
+                            : _filteredLogs(callController.history).length,
+                      ),
+                      if (!callController.isBackendHealthy)
+                        _buildBackendDownBanner(),
+                      _buildDetectionToggle(settingsController),
+                      _buildCallPermissionCard(callController),
+                      _buildTranscriptMonitorCard(callController),
+                      if (callController.hasCallLogPermission)
+                        _buildSectionTitle('Device Call Logs'),
+                      if (callController.hasCallLogPermission)
+                        _buildDeviceCallLogsSection(callController),
+                      _buildSectionTitle('Analyzed Call Results'),
+                      _buildFilters(),
+                      _buildCallLogsSection(callController),
+                      SizedBox(
+                        height: keyboardInset > 0 ? keyboardInset + 24 : 24,
+                      ),
+                    ],
+                  ),
                 ),
-              ],
+              ),
             ),
           ),
         ],
@@ -138,7 +150,164 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
     );
   }
 
-  Widget _buildHeader() {
+  void _onControllerUpdated() {
+    final controller = _boundController;
+    if (!mounted || controller == null) {
+      return;
+    }
+    _emitErrorSnackbarIfNeeded(controller);
+    _showWarningIfNeeded(controller);
+  }
+
+  void _emitErrorSnackbarIfNeeded(CallMonitoringController controller) {
+    final error = controller.errorMessage;
+    if (!mounted) {
+      return;
+    }
+    if (error == null) {
+      _lastHandledError = null;
+      return;
+    }
+    if (_lastHandledError == error) {
+      return;
+    }
+    _lastHandledError = error;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+      controller.clearError();
+    });
+  }
+
+  void _showWarningIfNeeded(CallMonitoringController controller) {
+    if (!controller.warningVisible ||
+        _warningDialogOpen ||
+        _transcriptDialogOpen ||
+        !mounted) {
+      return;
+    }
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) {
+      return;
+    }
+
+    _warningDialogOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        _warningDialogOpen = false;
+        return;
+      }
+      final latest = controller.latestChunkResult;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Row(
+            children: const [
+              Icon(Icons.warning_amber_rounded, color: AppColors.warningAmber),
+              SizedBox(width: 8),
+              Text('Scam Risk Warning'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Potential scam behavior detected in this call.',
+                style: TextStyle(color: AppColors.textPrimary),
+              ),
+              const SizedBox(height: 10),
+              if (latest != null)
+                Text(
+                  'Signals: ${latest.signals.join(', ')}',
+                  style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                final result = await Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).endCallAction();
+                if (!mounted) return;
+                Navigator.of(dialogContext).pop();
+                Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).dismissWarning();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(result.message),
+                    backgroundColor: result.success
+                        ? AppColors.safeGreen
+                        : AppColors.warningAmber,
+                  ),
+                );
+              },
+              child: const Text('End Call'),
+            ),
+            TextButton(
+              onPressed: () async {
+                final result = await Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).blockNumberAction();
+                if (!mounted) return;
+                Navigator.of(dialogContext).pop();
+                Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).dismissWarning();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(result.message),
+                    backgroundColor: result.success
+                        ? AppColors.safeGreen
+                        : AppColors.warningAmber,
+                  ),
+                );
+              },
+              child: const Text('Block Number'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).dismissWarning();
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandCyan,
+                foregroundColor: AppColors.brandNavy,
+              ),
+              child: const Text('Continue Anyway'),
+            ),
+          ],
+        ),
+      ).whenComplete(() {
+        _warningDialogOpen = false;
+      });
+    });
+  }
+
+  Widget _buildHeader(int count) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
@@ -153,13 +322,12 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
       ),
       child: Row(
         children: [
-          // Back button
           IconButton(
             onPressed: () {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
-              );
+              final navigator = Navigator.of(context);
+              if (navigator.canPop()) {
+                navigator.pop();
+              }
             },
             icon: const Icon(
               Icons.arrow_back_ios_new,
@@ -174,7 +342,6 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
             ),
           ),
           const SizedBox(width: 12),
-          // Logo with cyan glow
           Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
@@ -211,7 +378,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                   ),
                 ),
                 Text(
-                  '${_filteredCallLogs.length} calls',
+                  '$count calls',
                   style: TextStyle(
                     color: AppColors.trustWhite.withOpacity(0.7),
                     fontSize: 12,
@@ -221,12 +388,46 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
               ],
             ),
           ),
+          IconButton(
+            onPressed: () => Provider.of<CallMonitoringController>(
+              context,
+              listen: false,
+            ).loadHistory(),
+            icon: const Icon(Icons.refresh, color: AppColors.brandCyan),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildDetectionToggle() {
+  Widget _buildBackendDownBanner() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.warningAmber.withOpacity(0.2),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.warningAmber.withOpacity(0.4)),
+      ),
+      child: Row(
+        children: const [
+          Icon(Icons.wifi_off, color: AppColors.warningAmber, size: 18),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Backend is unreachable. Call risk analysis may fail until connectivity is restored.',
+              style: TextStyle(color: AppColors.trustWhite, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetectionToggle(SettingsController settingsController) {
+    final active = settingsController.settings.callDetectionEnabled;
+
     return Container(
       margin: const EdgeInsets.all(20),
       padding: const EdgeInsets.all(18),
@@ -244,29 +445,20 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
           color: AppColors.brandCyan.withOpacity(0.2),
           width: 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.brandCyan.withOpacity(0.1),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: _isDetectionActive
+              color: active
                   ? AppColors.brandCyan.withOpacity(0.1)
                   : AppColors.mutedSteel.withOpacity(0.1),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
-              _isDetectionActive ? Icons.shield : Icons.shield_outlined,
-              color: _isDetectionActive
-                  ? AppColors.brandCyan
-                  : AppColors.mutedSteel,
+              active ? Icons.shield : Icons.shield_outlined,
+              color: active ? AppColors.brandCyan : AppColors.mutedSteel,
               size: 24,
             ),
           ),
@@ -284,11 +476,9 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                   ),
                 ),
                 Text(
-                  _isDetectionActive ? 'Active & Monitoring' : 'Paused',
+                  active ? 'Active & Monitoring' : 'Paused',
                   style: TextStyle(
-                    color: _isDetectionActive
-                        ? AppColors.safeGreen
-                        : AppColors.mutedSteel,
+                    color: active ? AppColors.safeGreen : AppColors.mutedSteel,
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
@@ -296,18 +486,586 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
               ],
             ),
           ),
-          // Toggle Switch
           Switch(
-            value: _isDetectionActive,
-            onChanged: (value) {
-              setState(() {
-                _isDetectionActive = value;
-              });
-            },
-            activeColor: AppColors.brandCyan,
+            value: active,
+            onChanged: (value) => settingsController.setCallDetection(value),
+            activeThumbColor: AppColors.brandCyan,
             activeTrackColor: AppColors.brandCyan.withOpacity(0.3),
             inactiveThumbColor: AppColors.mutedSteel,
             inactiveTrackColor: AppColors.mutedSteel.withOpacity(0.3),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+      child: Text(
+        title,
+        style: TextStyle(
+          color: AppColors.trustWhite,
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCallPermissionCard(CallMonitoringController controller) {
+    if (!controller.deviceCallLogsSupported) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.warningAmber.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.warningAmber.withOpacity(0.3)),
+        ),
+        child: Text(
+          'Real call log access is available on Android devices only.',
+          style: TextStyle(color: AppColors.trustWhite.withOpacity(0.9)),
+        ),
+      );
+    }
+
+    if (controller.hasCallLogPermission) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.safeGreen.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.safeGreen.withOpacity(0.3)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.check_circle, color: AppColors.safeGreen),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Phone permission granted. Real call logs are loaded from this device.',
+                style: TextStyle(color: AppColors.trustWhite.withOpacity(0.95)),
+              ),
+            ),
+            IconButton(
+              onPressed: () async {
+                await Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).loadDeviceCallLogs();
+              },
+              icon: const Icon(Icons.refresh, color: AppColors.brandCyan),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.threatRed.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.threatRed.withOpacity(0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Phone permission is required to read real call logs and monitor call state.',
+            style: TextStyle(color: AppColors.trustWhite.withOpacity(0.95)),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                onPressed: () async {
+                  await Provider.of<CallMonitoringController>(
+                    context,
+                    listen: false,
+                  ).requestCallPermissions();
+                },
+                icon: const Icon(Icons.lock_open),
+                label: const Text('Grant Permission'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.brandCyan,
+                  foregroundColor: AppColors.brandNavy,
+                ),
+              ),
+              if (controller.phonePermissionDeniedForever)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Provider.of<CallMonitoringController>(
+                      context,
+                      listen: false,
+                    ).openPermissionSettings();
+                  },
+                  icon: const Icon(Icons.settings),
+                  label: const Text('Open Settings'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.warningAmber,
+                    side: BorderSide(color: AppColors.warningAmber),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeviceCallLogsSection(CallMonitoringController controller) {
+    if (controller.isLoadingDeviceCallLogs) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 20),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (controller.deviceCallLogs.isEmpty) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.trustWhite.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.mutedSteel.withOpacity(0.2)),
+        ),
+        child: Text(
+          'No call logs found on this device.',
+          style: TextStyle(color: AppColors.trustWhite.withOpacity(0.85)),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+      child: Column(
+        children: controller.deviceCallLogs
+            .map((entry) => _buildDeviceCallCard(controller, entry))
+            .toList(growable: false),
+      ),
+    );
+  }
+
+  Widget _buildDeviceCallCard(
+    CallMonitoringController controller,
+    DeviceCallLogEntry entry,
+  ) {
+    final isAnalyzing = controller.isAnalyzingDeviceCall(entry.id);
+    final result = controller.resultForDeviceCall(entry.id);
+    final isScam =
+        result != null && _isScamLike(result.label, result.riskLevel);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.brandCyan.withOpacity(0.11),
+            AppColors.brandCyan.withOpacity(0.04),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.brandCyan.withOpacity(0.22)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.call, color: AppColors.brandCyan, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.displayCaller,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      entry.phoneNumber,
+                      style: TextStyle(
+                        color: AppColors.mutedSteel,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            children: [
+              _buildCallDetail(icon: Icons.call_received, text: entry.callType),
+              _buildCallDetail(
+                icon: Icons.timer_outlined,
+                text: _formatDuration(entry.durationSeconds),
+              ),
+              _buildCallDetail(
+                icon: Icons.access_time,
+                text:
+                    '${formatClockTime(entry.timestamp)} • ${historyDateLabel(entry.timestamp)}',
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: isAnalyzing
+                  ? null
+                  : () async {
+                      String? transcript = entry.transcriptText;
+                      if ((transcript ?? '').trim().isEmpty) {
+                        transcript = await _showTranscriptInputDialog(entry.id);
+                      }
+                      if (!mounted) {
+                        return;
+                      }
+                      if (transcript == null || transcript.trim().isEmpty) {
+                        return;
+                      }
+                      await Future<void>.delayed(Duration.zero);
+                      if (!mounted) {
+                        return;
+                      }
+                      await Provider.of<CallMonitoringController>(
+                        context,
+                        listen: false,
+                      ).analyzeDeviceCallEntry(
+                        entry,
+                        transcriptText: transcript,
+                      );
+                    },
+              icon: isAnalyzing
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.brandNavy,
+                      ),
+                    )
+                  : const Icon(Icons.analytics_outlined),
+              label: Text(
+                isAnalyzing ? 'Analyzing...' : 'Analyze Call With Transcript',
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandCyan,
+                foregroundColor: AppColors.brandNavy,
+              ),
+            ),
+          ),
+          if (result != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: isScam
+                    ? AppColors.threatRed.withOpacity(0.14)
+                    : AppColors.safeGreen.withOpacity(0.14),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isScam
+                      ? AppColors.threatRed.withOpacity(0.35)
+                      : AppColors.safeGreen.withOpacity(0.35),
+                ),
+              ),
+              child: Text(
+                '${_displayLiveResultLabel(result.label, result.warning)} • ${result.probabilityPercent.toStringAsFixed(1)}% • ${result.riskLevel}',
+                style: TextStyle(
+                  color: AppColors.trustWhite,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<String?> _showTranscriptInputDialog(String callId) async {
+    if (_transcriptDialogOpen) {
+      return null;
+    }
+    _transcriptDialogOpen = true;
+    final controller = getController(callId);
+    try {
+      final value = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            title: Text('Transcript Required'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Real carrier audio cannot be captured directly on many Android devices. Add transcript text to analyze this call.',
+                    style: TextStyle(fontSize: 12, color: AppColors.mutedSteel),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: getController(callId),
+                    minLines: 4,
+                    maxLines: 8,
+                    decoration: InputDecoration(
+                      hintText: 'Paste or type call transcript text',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  FocusScope.of(dialogContext).unfocus();
+                  Navigator.of(dialogContext).pop();
+                },
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  FocusScope.of(dialogContext).unfocus();
+                  Navigator.of(dialogContext).pop(controller.text.trim());
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.brandCyan,
+                  foregroundColor: AppColors.brandNavy,
+                ),
+                child: const Text('Analyze'),
+              ),
+            ],
+          );
+        },
+      );
+      final trimmed = value?.trim();
+      if (trimmed == null || trimmed.isEmpty) {
+        return null;
+      }
+      return trimmed;
+    } finally {
+      _transcriptDialogOpen = false;
+    }
+  }
+
+  String _formatDuration(int seconds) {
+    if (seconds <= 0) {
+      return '0s';
+    }
+
+    final mins = seconds ~/ 60;
+    final secs = seconds % 60;
+    if (mins == 0) {
+      return '${secs}s';
+    }
+    return '${mins}m ${secs}s';
+  }
+
+  Widget _buildTranscriptMonitorCard(CallMonitoringController controller) {
+    final latest = controller.latestChunkResult;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.safeGreen.withOpacity(0.12),
+            AppColors.safeGreen.withOpacity(0.04),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.safeGreen.withOpacity(0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Transcript Monitoring (Chunk-based)',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Mode: ${controller.activeTranscriptMode == 'none' ? 'Idle' : controller.activeTranscriptMode}',
+            style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Live call state: ${controller.liveCallStateLabel}${controller.activeCallNumber == null ? '' : ' (${controller.activeCallNumber})'}',
+            style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Foreground microphone speech recognition can be used while the app is open. Direct carrier call audio capture is restricted by Android policy on many devices.',
+            style: TextStyle(color: AppColors.mutedSteel, fontSize: 11),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _phoneController,
+            decoration: InputDecoration(
+              hintText: 'Phone number (optional)',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _chunkController,
+            minLines: 5,
+            maxLines: 8,
+            decoration: InputDecoration(
+              hintText: 'Enter transcript chunk and send to backend',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () async {
+                await Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).startSession(phoneNumber: _phoneController.text);
+                await Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).processManualChunk(_chunkController.text);
+                if (!mounted) return;
+                _chunkController.clear();
+              },
+              icon: const Icon(Icons.send),
+              label: const Text('Analyze Transcript Chunk'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandCyan,
+                foregroundColor: AppColors.brandNavy,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).startSession(phoneNumber: _phoneController.text);
+                await Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).startLiveSpeechStream();
+              },
+              icon: const Icon(Icons.mic),
+              label: const Text('Start Live Microphone Mode'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await Provider.of<CallMonitoringController>(
+                  context,
+                  listen: false,
+                ).stopSession();
+              },
+              icon: const Icon(Icons.stop_circle_outlined),
+              label: const Text('Stop Monitoring Session'),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(
+                controller.canEndCall
+                    ? Icons.check_circle_outline
+                    : Icons.info_outline,
+                size: 14,
+                color: AppColors.mutedSteel,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  controller.canEndCall || controller.canBlockNumber
+                      ? 'Native call actions available on this platform build.'
+                      : 'Native end/block call actions are currently unavailable on this platform build.',
+                  style: TextStyle(color: AppColors.mutedSteel, fontSize: 11),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            controller.isCallStateMonitoring
+                ? 'Call state listener active. If a call becomes active while this screen is open, monitoring mode is surfaced here.'
+                : 'Call state monitoring is unavailable until phone permissions are granted.',
+            style: TextStyle(color: AppColors.mutedSteel, fontSize: 11),
+          ),
+          if (latest != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Chunk Risk: ${latest.chunkRiskPercent.toStringAsFixed(1)}% • Overall Risk: ${latest.probabilityPercent.toStringAsFixed(1)}%',
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 12),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Signals: ${latest.signals.join(', ')}',
+              style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
+            ),
+          ],
+          if (controller.isMonitoring) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Monitoring active (Call ID: ${controller.callId})',
+              style: TextStyle(color: AppColors.safeGreen, fontSize: 12),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            'Fallback flows: post-call transcript input, manual transcript chunks, or foreground microphone monitoring while app is open.',
+            style: TextStyle(color: AppColors.mutedSteel, fontSize: 11),
           ),
         ],
       ),
@@ -333,80 +1091,57 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                // Date Filters
                 _buildFilterChip(
                   label: 'All Time',
                   isSelected: _selectedDateFilter == 'All Time',
-                  onTap: () {
-                    setState(() {
-                      _selectedDateFilter = 'All Time';
-                    });
-                  },
+                  onTap: () => setState(() => _selectedDateFilter = 'All Time'),
                 ),
                 const SizedBox(width: 10),
                 _buildFilterChip(
                   label: 'Today',
                   isSelected: _selectedDateFilter == 'Today',
-                  onTap: () {
-                    setState(() {
-                      _selectedDateFilter = 'Today';
-                    });
-                  },
+                  onTap: () => setState(() => _selectedDateFilter = 'Today'),
                 ),
                 const SizedBox(width: 10),
                 _buildFilterChip(
                   label: 'Yesterday',
                   isSelected: _selectedDateFilter == 'Yesterday',
-                  onTap: () {
-                    setState(() {
-                      _selectedDateFilter = 'Yesterday';
-                    });
-                  },
+                  onTap: () =>
+                      setState(() => _selectedDateFilter = 'Yesterday'),
                 ),
                 const SizedBox(width: 20),
-                // Divider
                 Container(
                   width: 1,
                   height: 30,
                   color: AppColors.mutedSteel.withOpacity(0.3),
                 ),
                 const SizedBox(width: 20),
-                // Scam Filters
                 _buildFilterChip(
                   label: 'All Calls',
                   isSelected: _selectedScamFilter == 'All Calls',
-                  onTap: () {
-                    setState(() {
-                      _selectedScamFilter = 'All Calls';
-                    });
-                  },
+                  onTap: () =>
+                      setState(() => _selectedScamFilter = 'All Calls'),
                 ),
                 const SizedBox(width: 10),
                 _buildFilterChip(
                   label: 'Scam Only',
                   isSelected: _selectedScamFilter == 'Scam Only',
-                  onTap: () {
-                    setState(() {
-                      _selectedScamFilter = 'Scam Only';
-                    });
-                  },
+                  onTap: () =>
+                      setState(() => _selectedScamFilter = 'Scam Only'),
                   icon: Icons.warning_outlined,
                 ),
                 const SizedBox(width: 10),
                 _buildFilterChip(
                   label: 'Safe Only',
                   isSelected: _selectedScamFilter == 'Safe Only',
-                  onTap: () {
-                    setState(() {
-                      _selectedScamFilter = 'Safe Only';
-                    });
-                  },
+                  onTap: () =>
+                      setState(() => _selectedScamFilter = 'Safe Only'),
                   icon: Icons.check_circle_outline,
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
         ],
       ),
     );
@@ -448,15 +1183,6 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                 : AppColors.mutedSteel.withOpacity(0.3),
             width: 1.5,
           ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: AppColors.brandCyan.withOpacity(0.3),
-                    blurRadius: 12,
-                    offset: const Offset(0, 3),
-                  ),
-                ]
-              : [],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -483,9 +1209,18 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
     );
   }
 
-  Widget _buildCallLogs() {
-    if (_filteredCallLogs.isEmpty) {
-      return Center(
+  Widget _buildCallLogsSection(CallMonitoringController controller) {
+    if (controller.isLoadingHistory) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final logs = _filteredLogs(controller.history);
+    if (logs.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -496,7 +1231,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
             ),
             const SizedBox(height: 16),
             Text(
-              'No calls found',
+              'No analyzed call scans yet',
               style: TextStyle(
                 color: AppColors.trustWhite.withOpacity(0.7),
                 fontSize: 16,
@@ -508,35 +1243,39 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      itemCount: _filteredCallLogs.length,
-      itemBuilder: (context, index) {
-        final call = _filteredCallLogs[index];
-        return _buildCallLogCard(call);
-      },
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+      child: Column(
+        children: logs
+            .map((callItem) => _buildCallLogCard(callItem))
+            .toList(growable: false),
+      ),
     );
   }
 
-  Widget _buildCallLogCard(Map<String, dynamic> call) {
-    final isScam = call['isScam'] as bool;
-    final hasRecording = call['hasRecording'] as bool;
-    final callType = call['callType'] as String;
+  List<ScanHistoryItem> _filteredLogs(List<ScanHistoryItem> source) {
+    return source
+        .where((item) {
+          final isScam = _isScamLike(item.label, item.riskLevel);
 
-    IconData callTypeIcon;
-    switch (callType) {
-      case 'incoming':
-        callTypeIcon = Icons.call_received;
-        break;
-      case 'outgoing':
-        callTypeIcon = Icons.call_made;
-        break;
-      case 'missed':
-        callTypeIcon = Icons.call_missed;
-        break;
-      default:
-        callTypeIcon = Icons.phone;
-    }
+          if (_selectedScamFilter == 'Scam Only' && !isScam) return false;
+          if (_selectedScamFilter == 'Safe Only' && isScam) return false;
+
+          final dateLabel = historyDateLabel(item.timestamp);
+          if (_selectedDateFilter == 'Today' && dateLabel != 'Today') {
+            return false;
+          }
+          if (_selectedDateFilter == 'Yesterday' && dateLabel != 'Yesterday') {
+            return false;
+          }
+
+          return true;
+        })
+        .toList(growable: false);
+  }
+
+  Widget _buildCallLogCard(ScanHistoryItem call) {
+    final isScam = _isScamLike(call.label, call.riskLevel);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -562,22 +1301,12 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
               : AppColors.safeGreen.withOpacity(0.3),
           width: 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: isScam
-                ? AppColors.threatRed.withOpacity(0.12)
-                : AppColors.safeGreen.withOpacity(0.12),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              // Status Icon
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
@@ -593,7 +1322,6 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                 ),
               ),
               const SizedBox(width: 14),
-              // Call Info
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -602,7 +1330,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            call['name'],
+                            call.sourceNumber,
                             style: TextStyle(
                               color: AppColors.textPrimary,
                               fontSize: 15,
@@ -633,82 +1361,84 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Icon(
-                          callTypeIcon,
-                          color: AppColors.mutedSteel,
-                          size: 14,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          call['number'],
-                          style: TextStyle(
-                            color: AppColors.mutedSteel,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
+                    Text(
+                      'Risk: ${_formatProbabilityPercent(call.probabilityOrScore)}% • ${call.riskLevel}',
+                      style: TextStyle(
+                        color: AppColors.mutedSteel,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ],
                 ),
               ),
-              // Play Recording Button
-              if (hasRecording)
-                IconButton(
-                  onPressed: () {
-                    _showPlayRecordingDialog(call);
-                  },
-                  icon: Icon(
-                    Icons.play_circle_outline,
-                    color: AppColors.brandCyan,
-                    size: 28,
-                  ),
-                ),
             ],
           ),
           const SizedBox(height: 12),
-          // Call Details
+          Text(
+            call.contentPreview,
+            style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               _buildCallDetail(
                 icon: Icons.access_time,
-                text: call['time'],
+                text: formatClockTime(call.timestamp),
               ),
               const SizedBox(width: 16),
               _buildCallDetail(
                 icon: Icons.calendar_today,
-                text: call['date'],
-              ),
-              const SizedBox(width: 16),
-              _buildCallDetail(
-                icon: Icons.timer_outlined,
-                text: call['duration'],
+                text: historyDateLabel(call.timestamp),
               ),
             ],
           ),
+          if (call.flags.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Signals: ${call.flags.join(', ')}',
+              style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
+            ),
+          ],
           if (isScam) ...[
             const SizedBox(height: 12),
-            // Report Button
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
-                onPressed: () {
-                  _showReportDialog(call);
-                },
+                onPressed: call.reportStatus == 'reported'
+                    ? null
+                    : () async {
+                        final success =
+                            await Provider.of<CallMonitoringController>(
+                              context,
+                              listen: false,
+                            ).reportCallItem(item: call);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              success
+                                  ? 'Call reported successfully'
+                                  : 'Failed to report call',
+                            ),
+                            backgroundColor: success
+                                ? AppColors.safeGreen
+                                : AppColors.threatRed,
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
                 icon: Icon(Icons.flag_outlined, size: 16),
-                label: Text('Report this call'),
+                label: Text(
+                  call.reportStatus == 'reported'
+                      ? 'Already Reported'
+                      : 'Report this call',
+                ),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.warningAmber,
-                  side: BorderSide(
-                    color: AppColors.warningAmber,
-                    width: 1.5,
-                  ),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+                  side: BorderSide(color: AppColors.warningAmber, width: 1.5),
                 ),
               ),
             ),
@@ -718,14 +1448,39 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
     );
   }
 
+  bool _isScamLike(String label, String riskLevel) {
+    final labelLower = label.toLowerCase();
+    final riskLower = riskLevel.toLowerCase();
+    return riskLower == 'high' ||
+        labelLower.contains('scam') ||
+        labelLower.contains('spam') ||
+        labelLower.contains('fraud');
+  }
+
+  String _displayLiveResultLabel(String label, bool warning) {
+    final normalized = label.trim();
+    if (normalized.isNotEmpty) {
+      return normalized.toUpperCase();
+    }
+    return warning ? 'SCAM' : 'SAFE';
+  }
+
+  String _formatProbabilityPercent(double value) {
+    double normalized = value;
+    if (normalized.isNaN || normalized.isInfinite || normalized < 0) {
+      normalized = 0.0;
+    } else if (normalized > 1.0 && normalized <= 100.0) {
+      normalized = normalized / 100.0;
+    } else if (normalized > 100.0) {
+      normalized = 1.0;
+    }
+    return (normalized * 100).toStringAsFixed(1);
+  }
+
   Widget _buildCallDetail({required IconData icon, required String text}) {
     return Row(
       children: [
-        Icon(
-          icon,
-          color: AppColors.mutedSteel,
-          size: 14,
-        ),
+        Icon(icon, color: AppColors.mutedSteel, size: 14),
         const SizedBox(width: 4),
         Text(
           text,
@@ -738,169 +1493,8 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
       ],
     );
   }
-
-  void _showPlayRecordingDialog(Map<String, dynamic> call) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.headset, color: AppColors.brandCyan),
-            const SizedBox(width: 10),
-            Text(
-              'Play Recording',
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Call from: ${call['name']}',
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              call['number'],
-              style: TextStyle(
-                color: AppColors.mutedSteel,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.brandCyan.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.play_circle_filled,
-                      color: AppColors.brandCyan, size: 32),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Recording ready',
-                          style: TextStyle(
-                            color: AppColors.textPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          'Duration: ${call['duration']}',
-                          style: TextStyle(
-                            color: AppColors.mutedSteel,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Close'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              // TODO: Implement play recording
-              Navigator.pop(context);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brandCyan,
-              foregroundColor: AppColors.brandNavy,
-            ),
-            child: Text('Play'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showReportDialog(Map<String, dynamic> call) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.report_outlined, color: AppColors.warningAmber),
-            const SizedBox(width: 10),
-            Text(
-              'Report Call',
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Report this call as spam or scam to help improve our detection system.',
-              style: TextStyle(
-                color: AppColors.mutedSteel,
-                fontSize: 14,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Call reported successfully'),
-                  backgroundColor: AppColors.safeGreen,
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.warningAmber,
-              foregroundColor: AppColors.brandNavy,
-            ),
-            child: Text('Report'),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-// Circuit background painter
 class _CircuitPainter extends CustomPainter {
   final Color color;
 

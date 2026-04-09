@@ -3,9 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
 import 'package:cybershield_ai/Screens/user/Login_Screen.dart';
+import 'package:cybershield_ai/Screens/user/MainNavigation.dart';
+import 'package:cybershield_ai/Screens/user/AdditionalInfo_Screen.dart';
+import 'package:cybershield_ai/data/services/auth_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:provider/provider.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({Key? key}) : super(key: key);
+  const SplashScreen({super.key});
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -28,10 +33,14 @@ class _SplashScreenState extends State<SplashScreen>
       duration: const Duration(milliseconds: 1100),
     );
 
-    _logoScale = Tween<double>(begin: 0.86, end: 1.0)
-        .animate(CurvedAnimation(parent: _logoController, curve: Curves.easeOut));
-    _logoFade = Tween<double>(begin: 0.0, end: 1.0)
-        .animate(CurvedAnimation(parent: _logoController, curve: Curves.easeOut));
+    _logoScale = Tween<double>(
+      begin: 0.86,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _logoController, curve: Curves.easeOut));
+    _logoFade = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: _logoController, curve: Curves.easeOut));
 
     _logoController.forward();
 
@@ -40,15 +49,59 @@ class _SplashScreenState extends State<SplashScreen>
       duration: const Duration(milliseconds: 1200),
     )..repeat();
 
-    // Navigate to Login screen after 3 seconds
-    Future.delayed(const Duration(seconds: 3), () {
-      if (mounted) {
+    _navigateFromAuthState();
+  }
+
+  Future<void> _navigateFromAuthState() async {
+    await Future<void>.delayed(const Duration(seconds: 3));
+    if (!mounted) {
+      return;
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+      );
+      return;
+    }
+
+    try {
+      final authService = Provider.of<AuthService>(context, listen: false);
+      final needsProfileForm = await authService.shouldGoToProfileForm(user.uid);
+
+      if (!mounted) {
+        return;
+      }
+
+      if (needsProfileForm) {
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (context) => const LoginScreen()),
+          MaterialPageRoute(
+            builder: (_) => AdditionalInfoScreen(
+              fullName: (user.displayName ?? '').trim(),
+              email: (user.email ?? '').trim(),
+              uid: user.uid,
+            ),
+          ),
+        );
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
         );
       }
-    });
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+      );
+    }
   }
 
   @override
@@ -138,12 +191,12 @@ class _SplashScreenState extends State<SplashScreen>
   Widget _buildDot(int index) {
     final delay = index * 0.2;
     final animationValue = (_dotController.value - delay) % 1.0;
-    
+
     // Create a bounce effect
     final scale = animationValue < 0.5
         ? 1.0 + (math.sin(animationValue * math.pi * 2) * 0.5)
         : 1.0;
-    
+
     final opacity = animationValue < 0.5
         ? 0.4 + (math.sin(animationValue * math.pi * 2) * 0.6)
         : 0.4;
@@ -195,7 +248,11 @@ class _CircuitPainter extends CustomPainter {
         final bx = startX + (endX - startX) * rng.nextDouble();
         final by = y + (rng.nextBool() ? -12.0 : 12.0) * rng.nextDouble();
         canvas.drawLine(Offset(bx, y), Offset(bx, by), paint);
-        canvas.drawCircle(Offset(bx, by), 1.2, paint..style = PaintingStyle.fill);
+        canvas.drawCircle(
+          Offset(bx, by),
+          1.2,
+          paint..style = PaintingStyle.fill,
+        );
         paint.style = PaintingStyle.stroke;
       }
     }

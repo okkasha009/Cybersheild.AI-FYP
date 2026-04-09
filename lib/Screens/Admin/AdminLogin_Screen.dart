@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
 import 'package:cybershield_ai/Screens/Admin/Admin.dart';
+import 'package:cybershield_ai/data/services/admin_service.dart';
 
 class AdminLoginScreen extends StatefulWidget {
-  const AdminLoginScreen({Key? key}) : super(key: key);
+  const AdminLoginScreen({super.key});
 
   @override
   State<AdminLoginScreen> createState() => _AdminLoginScreenState();
@@ -11,14 +12,16 @@ class AdminLoginScreen extends StatefulWidget {
 
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _usernameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final AdminService _adminService = AdminService();
   bool _rememberMe = false;
   bool _obscurePassword = true;
+  bool _isLoading = false;
 
   @override
   void dispose() {
-    _usernameController.dispose();
+    _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -86,7 +89,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: AppColors.warningAmber.withOpacity(0.35),
+                                    color: AppColors.warningAmber.withOpacity(
+                                      0.35,
+                                    ),
                                     blurRadius: 52,
                                     spreadRadius: 6,
                                   ),
@@ -133,12 +138,16 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                 ),
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
-                                  color: AppColors.warningAmber.withOpacity(0.25),
+                                  color: AppColors.warningAmber.withOpacity(
+                                    0.25,
+                                  ),
                                   width: 1.5,
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: AppColors.warningAmber.withOpacity(0.15),
+                                    color: AppColors.warningAmber.withOpacity(
+                                      0.15,
+                                    ),
                                     blurRadius: 24,
                                     offset: const Offset(0, 8),
                                     spreadRadius: 3,
@@ -150,13 +159,18 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                 children: [
                                   // Username field
                                   _buildInputField(
-                                    controller: _usernameController,
-                                    label: 'Admin Username',
-                                    hint: 'Enter admin username',
-                                    icon: Icons.person_outline,
+                                    controller: _emailController,
+                                    label: 'Admin Email',
+                                    hint: 'Enter admin email',
+                                    icon: Icons.email_outlined,
                                     validator: (value) {
                                       if (value == null || value.isEmpty) {
-                                        return 'Please enter admin username';
+                                        return 'Please enter admin email';
+                                      }
+                                      if (!RegExp(
+                                        r'^[\w\-\.]+@([\w\-]+\.)+[\w\-]{2,4}$',
+                                      ).hasMatch(value.trim())) {
+                                        return 'Please enter a valid admin email';
                                       }
                                       return null;
                                     },
@@ -214,7 +228,9 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                             width: 1.5,
                                           ),
                                           shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(4),
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -234,24 +250,54 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                   SizedBox(
                                     height: 54,
                                     child: ElevatedButton(
-                                      onPressed: _handleLogin,
+                                      onPressed: _isLoading ? null : _handleLogin,
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: AppColors.warningAmber,
                                         foregroundColor: AppColors.brandNavy,
                                         elevation: 0,
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(12),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
                                         ),
-                                        shadowColor: AppColors.warningAmber.withOpacity(0.3),
+                                        shadowColor: AppColors.warningAmber
+                                            .withOpacity(0.3),
                                       ),
-                                      child: const Text(
-                                        'Login as Admin',
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 0.5,
-                                        ),
-                                      ),
+                                      child: _isLoading
+                                          ? Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: const [
+                                                SizedBox(
+                                                  width: 18,
+                                                  height: 18,
+                                                  child: CircularProgressIndicator(
+                                                    strokeWidth: 2.2,
+                                                    valueColor:
+                                                        AlwaysStoppedAnimation<Color>(
+                                                          Colors.white,
+                                                        ),
+                                                  ),
+                                                ),
+                                                SizedBox(width: 10),
+                                                Text(
+                                                  'Checking...',
+                                                  style: TextStyle(
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.bold,
+                                                    letterSpacing: 0.5,
+                                                  ),
+                                                ),
+                                              ],
+                                            )
+                                          : const Text(
+                                              'Login as Admin',
+                                              style: TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.bold,
+                                                letterSpacing: 0.5,
+                                              ),
+                                            ),
                                     ),
                                   ),
                                 ],
@@ -364,11 +410,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
               fontSize: 14,
               fontWeight: FontWeight.w400,
             ),
-            prefixIcon: Icon(
-              icon,
-              color: AppColors.mutedSteel,
-              size: 20,
-            ),
+            prefixIcon: Icon(icon, color: AppColors.mutedSteel, size: 20),
             suffixIcon: suffixIcon,
             filled: true,
             fillColor: Colors.white,
@@ -385,10 +427,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: AppColors.warningAmber,
-                width: 2,
-              ),
+              borderSide: BorderSide(color: AppColors.warningAmber, width: 2),
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
@@ -414,13 +453,58 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     );
   }
 
-  void _handleLogin() {
-    if (_formKey.currentState!.validate()) {
-      // Navigate to Admin Dashboard
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (context) => const AdminDashboard()),
+  Future<void> _handleLogin() async {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final isValid = await _adminService.validateAdminCredentials(
+        email: _emailController.text,
+        password: _passwordController.text,
       );
+
+      if (!mounted) {
+        return;
+      }
+
+      if (isValid) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (context) => const AdminDashboard()),
+        );
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Invalid admin credentials.'),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Could not verify admin login right now.'),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 }

@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cybershield_ai/Screens/user/AdditionalInfo_Screen.dart';
+import 'package:cybershield_ai/data/services/auth_service.dart';
+import 'package:cybershield_ai/Screens/user/MainNavigation.dart';
+import 'package:provider/provider.dart';
 
 class SignUpScreen extends StatefulWidget {
-  const SignUpScreen({Key? key}) : super(key: key);
+  const SignUpScreen({super.key});
 
   @override
   State<SignUpScreen> createState() => _SignUpScreenState();
@@ -16,6 +21,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _confirmPasswordController = TextEditingController();
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  bool _isLoading = false;
+  bool _isGoogleLoading = false;
   double _passwordStrength = 0.0;
   Color _passwordStrengthColor = AppColors.threatRed;
   String _passwordStrengthText = '';
@@ -58,7 +65,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
       bool hasUppercase = password.contains(RegExp(r'[A-Z]'));
       bool hasLowercase = password.contains(RegExp(r'[a-z]'));
       bool hasDigits = password.contains(RegExp(r'[0-9]'));
-      bool hasSpecialCharacters = password.contains(RegExp(r'[!@#$%^&*(),.?":{}|<>]'));
+      bool hasSpecialCharacters = password.contains(
+        RegExp(r'[!@#$%^&*(),.?":{}|<>]'),
+      );
 
       int complexityCount = 0;
       if (hasUppercase) complexityCount++;
@@ -213,8 +222,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                 if (value == null || value.isEmpty) {
                                   return 'Please enter your email';
                                 }
-                                if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$')
-                                    .hasMatch(value)) {
+                                if (!RegExp(
+                                  r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$',
+                                ).hasMatch(value)) {
                                   return 'Please enter a valid email';
                                 }
                                 return null;
@@ -262,14 +272,18 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                     children: [
                                       Expanded(
                                         child: ClipRRect(
-                                          borderRadius: BorderRadius.circular(4),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
                                           child: LinearProgressIndicator(
                                             value: _passwordStrength,
-                                            backgroundColor:
-                                                AppColors.mutedSteel.withOpacity(0.2),
-                                            valueColor: AlwaysStoppedAnimation<Color>(
-                                              _passwordStrengthColor,
-                                            ),
+                                            backgroundColor: AppColors
+                                                .mutedSteel
+                                                .withOpacity(0.2),
+                                            valueColor:
+                                                AlwaysStoppedAnimation<Color>(
+                                                  _passwordStrengthColor,
+                                                ),
                                             minHeight: 6,
                                           ),
                                         ),
@@ -289,7 +303,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                   Text(
                                     'Use 8+ characters with uppercase, lowercase, numbers & symbols',
                                     style: TextStyle(
-                                      color: AppColors.mutedSteel.withOpacity(0.7),
+                                      color: AppColors.mutedSteel.withOpacity(
+                                        0.7,
+                                      ),
                                       fontSize: 11,
                                       fontWeight: FontWeight.w400,
                                     ),
@@ -314,7 +330,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                 ),
                                 onPressed: () {
                                   setState(() {
-                                    _obscureConfirmPassword = !_obscureConfirmPassword;
+                                    _obscureConfirmPassword =
+                                        !_obscureConfirmPassword;
                                   });
                                 },
                               ),
@@ -333,7 +350,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             SizedBox(
                               height: 54,
                               child: ElevatedButton(
-                                onPressed: _handleSignUp,
+                                onPressed: (_isLoading || _isGoogleLoading)
+                                    ? null
+                                    : _handleSignUp,
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppColors.brandCyan,
                                   foregroundColor: AppColors.brandNavy,
@@ -341,16 +360,45 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                   ),
-                                  shadowColor: AppColors.brandCyan.withOpacity(0.3),
-                                ),
-                                child: const Text(
-                                  'Create Account',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 0.5,
+                                  shadowColor: AppColors.brandCyan.withOpacity(
+                                    0.3,
                                   ),
                                 ),
+                                child: _isLoading
+                                    ? Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: const [
+                                          SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.2,
+                                              valueColor:
+                                                  AlwaysStoppedAnimation<Color>(
+                                                    Colors.white,
+                                                  ),
+                                            ),
+                                          ),
+                                          SizedBox(width: 12),
+                                          Text(
+                                            'Creating...',
+                                            style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.bold,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    : const Text(
+                                        'Create Account',
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold,
+                                          letterSpacing: 0.5,
+                                        ),
+                                      ),
                               ),
                             ),
                             const SizedBox(height: 16),
@@ -358,7 +406,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                             SizedBox(
                               height: 54,
                               child: OutlinedButton.icon(
-                                onPressed: _handleGoogleSignUp,
+                                onPressed: (_isLoading || _isGoogleLoading)
+                                    ? null
+                                    : _handleGoogleSignUp,
                                 icon: Image.asset(
                                   'assets/images/google_icon.png',
                                   width: 22,
@@ -371,18 +421,32 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                     );
                                   },
                                 ),
-                                label: const Text(
-                                  'Sign up with Google',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                                label: _isGoogleLoading
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.2,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                                AppColors.brandNavy,
+                                              ),
+                                        ),
+                                      )
+                                    : const Text(
+                                        'Sign up with Google',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
                                 style: OutlinedButton.styleFrom(
                                   backgroundColor: Colors.white,
                                   foregroundColor: AppColors.textPrimary,
                                   side: BorderSide(
-                                    color: AppColors.mutedSteel.withOpacity(0.4),
+                                    color: AppColors.mutedSteel.withOpacity(
+                                      0.4,
+                                    ),
                                     width: 1.5,
                                   ),
                                   shape: RoundedRectangleBorder(
@@ -406,12 +470,16 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                 ),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: AppColors.warningAmber.withOpacity(0.25),
+                                  color: AppColors.warningAmber.withOpacity(
+                                    0.25,
+                                  ),
                                   width: 1.5,
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: AppColors.warningAmber.withOpacity(0.1),
+                                    color: AppColors.warningAmber.withOpacity(
+                                      0.1,
+                                    ),
                                     blurRadius: 12,
                                     spreadRadius: 1,
                                   ),
@@ -447,7 +515,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                 Text(
                                   "Already have an account? ",
                                   style: TextStyle(
-                                    color: AppColors.trustWhite.withOpacity(0.8),
+                                    color: AppColors.trustWhite.withOpacity(
+                                      0.8,
+                                    ),
                                     fontSize: 14,
                                   ),
                                 ),
@@ -460,7 +530,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                       vertical: 8,
                                     ),
                                     minimumSize: Size.zero,
-                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
                                   ),
                                   child: const Text(
                                     'Login',
@@ -526,11 +597,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
               fontSize: 14,
               fontWeight: FontWeight.w400,
             ),
-            prefixIcon: Icon(
-              icon,
-              color: AppColors.mutedSteel,
-              size: 20,
-            ),
+            prefixIcon: Icon(icon, color: AppColors.mutedSteel, size: 20),
             suffixIcon: suffixIcon,
             filled: true,
             fillColor: Colors.white,
@@ -577,34 +644,156 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   void _handleSignUp() {
-    if (_formKey.currentState!.validate()) {
-      // TODO: Implement signup logic
+    _performSignUp();
+  }
+
+  Future<void> _performSignUp() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final email = _emailController.text.trim();
+      final password = _passwordController.text;
+      final fullName = _fullNameController.text.trim();
+
+      final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      if (cred.user != null) {
+        await cred.user!.updateDisplayName(fullName);
+      }
+
+      // Send email verification if possible
+      if (cred.user != null && !cred.user!.emailVerified) {
+        await cred.user!.sendEmailVerification();
+      }
+
+      if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Account created successfully! Check your email for verification.'),
+          content: const Text(
+            'Account created! Add your profile details to continue.',
+          ),
           backgroundColor: AppColors.safeGreen,
           behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 3),
+          duration: const Duration(seconds: 4),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
         ),
       );
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => AdditionalInfoScreen(
+            fullName: fullName,
+            email: email,
+            uid: cred.user?.uid,
+          ),
+        ),
+      );
+    } on FirebaseAuthException catch (e) {
+      String message = e.message ?? 'Sign up failed';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('An unexpected error occurred'),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 4),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
-  void _handleGoogleSignUp() {
-    // TODO: Implement Google Sign Up
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Google Sign Up coming soon!'),
-        backgroundColor: AppColors.brandCyan,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+  Future<void> _handleGoogleSignUp() async {
+    if (_isLoading || _isGoogleLoading) {
+      return;
+    }
+
+    setState(() {
+      _isGoogleLoading = true;
+    });
+
+    try {
+      final authService = Provider.of<AuthService>(context, listen: false);
+      final result = await authService.signInWithGoogle();
+
+      if (!mounted) {
+        return;
+      }
+
+      final user = result.user;
+      if (result.needsProfileForm) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AdditionalInfoScreen(
+              fullName: (user.displayName ?? '').trim(),
+              email: (user.email ?? '').trim(),
+              uid: user.uid,
+            ),
+          ),
+        );
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+        );
+      }
+    } on AuthServiceException catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: e.isCancellation
+              ? AppColors.warningAmber
+              : AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
         ),
-      ),
-    );
+      );
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Google sign up failed. Please try again.'),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isGoogleLoading = false;
+        });
+      }
+    }
   }
 
   void _handleLogin() {

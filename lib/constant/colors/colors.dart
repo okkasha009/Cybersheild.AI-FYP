@@ -107,13 +107,9 @@ class AppTheme {
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: AppColors.brandCyan,
-        ),
+        style: TextButton.styleFrom(foregroundColor: AppColors.brandCyan),
       ),
-      iconTheme: const IconThemeData(
-        color: AppColors.brandNavy,
-      ),
+      iconTheme: const IconThemeData(color: AppColors.brandNavy),
       snackBarTheme: const SnackBarThemeData(
         backgroundColor: AppColors.brandNavy,
         contentTextStyle: TextStyle(color: AppColors.textOnDark),

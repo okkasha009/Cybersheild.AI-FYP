@@ -1,82 +1,39 @@
-import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
-import 'package:cybershield_ai/Screens/user/MainNavigation.dart';
+import 'package:cybershield_ai/core/utils/history_date_utils.dart';
+import 'package:cybershield_ai/data/models/device_logs.dart';
+import 'package:cybershield_ai/data/models/scan_history_item.dart';
+import 'package:cybershield_ai/features/settings/settings_controller.dart';
+import 'package:cybershield_ai/features/sms/sms_detection_controller.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 class SMSHistoryScreen extends StatefulWidget {
-  const SMSHistoryScreen({Key? key}) : super(key: key);
+  const SMSHistoryScreen({super.key});
 
   @override
   State<SMSHistoryScreen> createState() => _SMSHistoryScreenState();
 }
 
 class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
-  bool _isDetectionActive = true;
   final TextEditingController _manualCheckController = TextEditingController();
-  bool _isCheckingMessage = false;
-  Set<int> _selectedIndices = {};
+  final Set<String> _selectedIds = <String>{};
 
-  final List<Map<String, dynamic>> _smsLogs = [
-    {
-      'sender': 'Unknown',
-      'number': '+1 (555) 111-2222',
-      'message':
-          'URGENT! Your bank account has been compromised. Click here immediately to secure: http://fakepbank.com/secure',
-      'time': '10:45 AM',
-      'date': 'Today',
-      'isScam': true,
-    },
-    {
-      'sender': 'John Smith',
-      'number': '+1 (555) 987-6543',
-      'message': 'Hey! Are we still meeting for lunch at 1pm?',
-      'time': '9:30 AM',
-      'date': 'Today',
-      'isScam': false,
-    },
-    {
-      'sender': 'Prize Alert',
-      'number': '+1 (555) 999-8888',
-      'message':
-          'Congratulations! You have won \$5000. Claim your prize now by providing your credit card details.',
-      'time': '8:15 AM',
-      'date': 'Today',
-      'isScam': true,
-    },
-    {
-      'sender': 'Sarah Johnson',
-      'number': '+1 (555) 234-5678',
-      'message': 'Thanks for the meeting notes! See you tomorrow.',
-      'time': '5:20 PM',
-      'date': 'Yesterday',
-      'isScam': false,
-    },
-    {
-      'sender': 'Delivery Service',
-      'number': '+1 (555) 777-6666',
-      'message':
-          'Your package delivery failed. Update your address and payment info at: http://fake-delivery.com',
-      'time': '2:10 PM',
-      'date': 'Yesterday',
-      'isScam': true,
-    },
-    {
-      'sender': 'Mom',
-      'number': '+1 (555) 345-6789',
-      'message': 'Don\'t forget to call your grandmother today!',
-      'time': '11:00 AM',
-      'date': 'Yesterday',
-      'isScam': false,
-    },
-    {
-      'sender': 'Tax Department',
-      'number': '+1 (555) 444-3333',
-      'message':
-          'You owe \$2500 in back taxes. Pay immediately or face legal action. Reply with SSN to verify.',
-      'time': '3:45 PM',
-      'date': '2 days ago',
-      'isScam': true,
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<SmsDetectionController>(
+        context,
+        listen: false,
+      ).checkBackendHealth();
+      Provider.of<SmsDetectionController>(context, listen: false).loadHistory();
+      Provider.of<SmsDetectionController>(
+        context,
+        listen: false,
+      ).ensureSmsPermissionAndLoad(forceRequest: true);
+      Provider.of<SettingsController>(context, listen: false).load();
+    });
+  }
 
   @override
   void dispose() {
@@ -86,11 +43,19 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final smsController = Provider.of<SmsDetectionController>(context);
+    final settingsController = Provider.of<SettingsController>(context);
+    final keyboardInset = MediaQuery.of(context).viewInsets.bottom;
+    final inboxCount = smsController.deviceSmsLogs.length;
+    final scanCount = smsController.history.length;
+
+    _emitErrorSnackbarIfNeeded(smsController);
+
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       backgroundColor: AppColors.brandNavy,
       body: Stack(
         children: [
-          // Subtle digital circuit background
           Positioned.fill(
             child: CustomPaint(
               painter: _CircuitPainter(
@@ -98,23 +63,70 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
               ),
             ),
           ),
-          // Main content
           SafeArea(
-            child: Column(
-              children: [
-                // Header
-                _buildHeader(),
-                // Detection Toggle
-                _buildDetectionToggle(),
-                // Manual Check Card
-                _buildManualCheckCard(),
-                // Bulk Actions Bar
-                if (_selectedIndices.isNotEmpty) _buildBulkActionsBar(),
-                // SMS Logs
-                Expanded(
-                  child: _buildSMSLogs(),
+            child: GestureDetector(
+              onTap: () => FocusScope.of(context).unfocus(),
+              child: RefreshIndicator(
+                onRefresh: () async {
+                  final controller = Provider.of<SmsDetectionController>(
+                    context,
+                    listen: false,
+                  );
+                  await controller.loadHistory();
+                  await controller.ensureSmsPermissionAndLoad();
+                  if (controller.hasSmsPermission) {
+                    await controller.loadDeviceSmsLogs();
+                  }
+                },
+                child: CustomScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: _buildHeader(
+                        inboxCount: inboxCount,
+                        scanCount: scanCount,
+                        hasPermission: smsController.hasSmsPermission,
+                      ),
+                    ),
+                    if (!smsController.isBackendHealthy)
+                      SliverToBoxAdapter(child: _buildBackendDownBanner()),
+                    SliverToBoxAdapter(
+                      child: _buildDetectionToggle(settingsController),
+                    ),
+                    SliverToBoxAdapter(
+                      child: _buildSmsPermissionCard(smsController),
+                    ),
+                    if (smsController.hasSmsPermission)
+                      SliverToBoxAdapter(
+                        child: _buildSectionTitle('Device SMS Inbox'),
+                      ),
+                    if (smsController.hasSmsPermission)
+                      _buildDeviceSmsSliver(smsController),
+                    SliverToBoxAdapter(
+                      child: _buildManualCheckCard(smsController),
+                    ),
+                    if (smsController.latestResult != null)
+                      SliverToBoxAdapter(
+                        child: _buildLatestResultCard(smsController),
+                      ),
+                    if (_selectedIds.isNotEmpty)
+                      SliverToBoxAdapter(
+                        child: _buildBulkActionsBar(smsController),
+                      ),
+                    SliverToBoxAdapter(
+                      child: _buildSectionTitle('Analyzed SMS Results'),
+                    ),
+                    _buildSMSLogsSliver(smsController),
+                    SliverPadding(
+                      padding: EdgeInsets.only(
+                        bottom: keyboardInset > 0 ? keyboardInset + 24 : 24,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ],
@@ -122,7 +134,35 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
     );
   }
 
-  Widget _buildHeader() {
+  void _emitErrorSnackbarIfNeeded(SmsDetectionController controller) {
+    final error = controller.errorMessage;
+    if (error == null || !mounted) return;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+      controller.clearError();
+    });
+  }
+
+  Widget _buildHeader({
+    required int inboxCount,
+    required int scanCount,
+    required bool hasPermission,
+  }) {
+    final subtitle = hasPermission
+        ? '$inboxCount inbox messages • $scanCount analyzed'
+        : '$scanCount analyzed messages';
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
@@ -137,13 +177,12 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
       ),
       child: Row(
         children: [
-          // Back button
           IconButton(
             onPressed: () {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
-              );
+              final navigator = Navigator.of(context);
+              if (navigator.canPop()) {
+                navigator.pop();
+              }
             },
             icon: const Icon(
               Icons.arrow_back_ios_new,
@@ -158,7 +197,6 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
             ),
           ),
           const SizedBox(width: 12),
-          // Logo with cyan glow
           Container(
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
@@ -195,7 +233,7 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                   ),
                 ),
                 Text(
-                  '${_smsLogs.length} messages',
+                  subtitle,
                   style: TextStyle(
                     color: AppColors.trustWhite.withOpacity(0.7),
                     fontSize: 12,
@@ -205,12 +243,46 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
               ],
             ),
           ),
+          IconButton(
+            onPressed: () => Provider.of<SmsDetectionController>(
+              context,
+              listen: false,
+            ).loadHistory(),
+            icon: const Icon(Icons.refresh, color: AppColors.brandCyan),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildDetectionToggle() {
+  Widget _buildBackendDownBanner() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.warningAmber.withOpacity(0.2),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.warningAmber.withOpacity(0.4)),
+      ),
+      child: Row(
+        children: const [
+          Icon(Icons.wifi_off, color: AppColors.warningAmber, size: 18),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Backend is unreachable. Manual checks may fail until connectivity is restored.',
+              style: TextStyle(color: AppColors.trustWhite, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetectionToggle(SettingsController settingsController) {
+    final isDetectionActive = settingsController.settings.smsDetectionEnabled;
+
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 20, 20, 0),
       padding: const EdgeInsets.all(18),
@@ -228,27 +300,20 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
           color: AppColors.brandCyan.withOpacity(0.2),
           width: 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.brandCyan.withOpacity(0.1),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: _isDetectionActive
+              color: isDetectionActive
                   ? AppColors.brandCyan.withOpacity(0.1)
                   : AppColors.mutedSteel.withOpacity(0.1),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
-              _isDetectionActive ? Icons.shield : Icons.shield_outlined,
-              color: _isDetectionActive
+              isDetectionActive ? Icons.shield : Icons.shield_outlined,
+              color: isDetectionActive
                   ? AppColors.brandCyan
                   : AppColors.mutedSteel,
               size: 24,
@@ -268,9 +333,11 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                   ),
                 ),
                 Text(
-                  _isDetectionActive ? 'Active & Scanning' : 'Paused',
+                  isDetectionActive
+                      ? 'Active for monitoring'
+                      : 'Paused for monitoring',
                   style: TextStyle(
-                    color: _isDetectionActive
+                    color: isDetectionActive
                         ? AppColors.safeGreen
                         : AppColors.mutedSteel,
                     fontSize: 12,
@@ -280,15 +347,10 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
               ],
             ),
           ),
-          // Toggle Switch
           Switch(
-            value: _isDetectionActive,
-            onChanged: (value) {
-              setState(() {
-                _isDetectionActive = value;
-              });
-            },
-            activeColor: AppColors.brandCyan,
+            value: isDetectionActive,
+            onChanged: (value) => settingsController.setSmsDetection(value),
+            activeThumbColor: AppColors.brandCyan,
             activeTrackColor: AppColors.brandCyan.withOpacity(0.3),
             inactiveThumbColor: AppColors.mutedSteel,
             inactiveTrackColor: AppColors.mutedSteel.withOpacity(0.3),
@@ -298,7 +360,293 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
     );
   }
 
-  Widget _buildManualCheckCard() {
+  Widget _buildSectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      child: Text(
+        title,
+        style: TextStyle(
+          color: AppColors.trustWhite,
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSmsPermissionCard(SmsDetectionController smsController) {
+    if (!smsController.deviceSmsSupported) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.warningAmber.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.warningAmber.withOpacity(0.3)),
+        ),
+        child: Text(
+          'Real SMS inbox access is available on Android devices only.',
+          style: TextStyle(color: AppColors.trustWhite.withOpacity(0.9)),
+        ),
+      );
+    }
+
+    if (smsController.hasSmsPermission) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.safeGreen.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.safeGreen.withOpacity(0.3)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.check_circle, color: AppColors.safeGreen),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'SMS permission granted. Real inbox messages are loaded from this device.',
+                style: TextStyle(color: AppColors.trustWhite.withOpacity(0.95)),
+              ),
+            ),
+            IconButton(
+              onPressed: () async {
+                await Provider.of<SmsDetectionController>(
+                  context,
+                  listen: false,
+                ).loadDeviceSmsLogs();
+              },
+              icon: const Icon(Icons.refresh, color: AppColors.brandCyan),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.threatRed.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.threatRed.withOpacity(0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'SMS permission is required to read real device SMS logs.',
+            style: TextStyle(color: AppColors.trustWhite.withOpacity(0.95)),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                onPressed: () async {
+                  await Provider.of<SmsDetectionController>(
+                    context,
+                    listen: false,
+                  ).requestSmsPermission();
+                },
+                icon: const Icon(Icons.lock_open),
+                label: const Text('Grant Permission'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.brandCyan,
+                  foregroundColor: AppColors.brandNavy,
+                ),
+              ),
+              if (smsController.smsPermissionDeniedForever)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Provider.of<SmsDetectionController>(
+                      context,
+                      listen: false,
+                    ).openPermissionSettings();
+                  },
+                  icon: const Icon(Icons.settings),
+                  label: const Text('Open Settings'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.warningAmber,
+                    side: BorderSide(color: AppColors.warningAmber),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDeviceSmsSliver(SmsDetectionController smsController) {
+    if (smsController.isLoadingDeviceSms) {
+      return const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 20),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+
+    if (smsController.deviceSmsLogs.isEmpty) {
+      return SliverToBoxAdapter(
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.trustWhite.withOpacity(0.06),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.mutedSteel.withOpacity(0.2)),
+          ),
+          child: Text(
+            'No SMS messages found on this device inbox.',
+            style: TextStyle(color: AppColors.trustWhite.withOpacity(0.85)),
+          ),
+        ),
+      );
+    }
+
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      sliver: SliverList(
+        delegate: SliverChildBuilderDelegate((context, index) {
+          final sms = smsController.deviceSmsLogs[index];
+          return _buildDeviceSmsCard(smsController, sms);
+        }, childCount: smsController.deviceSmsLogs.length),
+      ),
+    );
+  }
+
+  Widget _buildDeviceSmsCard(
+    SmsDetectionController controller,
+    DeviceSmsLog sms,
+  ) {
+    final result = controller.resultForDeviceSms(sms.id);
+    final isAnalyzing = controller.isAnalyzingDeviceSms(sms.id);
+    final isScam =
+        result?.label.toLowerCase() == 'spam' ||
+        result?.riskLevel.toLowerCase() == 'high';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.brandCyan.withOpacity(0.11),
+            AppColors.brandCyan.withOpacity(0.04),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.brandCyan.withOpacity(0.22)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.sms, color: AppColors.brandCyan, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      sms.displaySender,
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${formatClockTime(sms.timestamp)} • ${historyDateLabel(sms.timestamp)}',
+                      style: TextStyle(
+                        color: AppColors.mutedSteel,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            sms.messageText,
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 13,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: isAnalyzing
+                  ? null
+                  : () async {
+                      await Provider.of<SmsDetectionController>(
+                        context,
+                        listen: false,
+                      ).analyzeDeviceSms(sms);
+                    },
+              icon: isAnalyzing
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.brandNavy,
+                      ),
+                    )
+                  : const Icon(Icons.analytics_outlined),
+              label: Text(isAnalyzing ? 'Analyzing...' : 'Analyze SMS'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandCyan,
+                foregroundColor: AppColors.brandNavy,
+              ),
+            ),
+          ),
+          if (result != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: isScam
+                    ? AppColors.threatRed.withOpacity(0.14)
+                    : AppColors.safeGreen.withOpacity(0.14),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isScam
+                      ? AppColors.threatRed.withOpacity(0.35)
+                      : AppColors.safeGreen.withOpacity(0.35),
+                ),
+              ),
+              child: Text(
+                '${result.label.toUpperCase()} • ${result.probabilityPercent.toStringAsFixed(1)}% • ${result.riskLevel}',
+                style: TextStyle(
+                  color: AppColors.trustWhite,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildManualCheckCard(SmsDetectionController smsController) {
     return Container(
       margin: const EdgeInsets.all(20),
       padding: const EdgeInsets.all(20),
@@ -316,13 +664,6 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
           color: AppColors.safeGreen.withOpacity(0.2),
           width: 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.safeGreen.withOpacity(0.1),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -335,11 +676,7 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                   color: AppColors.brandCyan.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Icon(
-                  Icons.search,
-                  color: AppColors.brandCyan,
-                  size: 20,
-                ),
+                child: Icon(Icons.search, color: AppColors.brandCyan, size: 20),
               ),
               const SizedBox(width: 10),
               Text(
@@ -355,7 +692,8 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
           const SizedBox(height: 14),
           TextFormField(
             controller: _manualCheckController,
-            maxLines: 3,
+            minLines: 5,
+            maxLines: 8,
             style: TextStyle(
               color: AppColors.textPrimary,
               fontSize: 14,
@@ -392,7 +730,16 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
             width: double.infinity,
             height: 48,
             child: ElevatedButton(
-              onPressed: _isCheckingMessage ? null : _handleCheckSMS,
+              onPressed: smsController.isChecking
+                  ? null
+                  : () async {
+                      await Provider.of<SmsDetectionController>(
+                        context,
+                        listen: false,
+                      ).checkManualSms(_manualCheckController.text);
+                      if (!mounted) return;
+                      _manualCheckController.clear();
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.brandCyan,
                 foregroundColor: AppColors.brandNavy,
@@ -402,7 +749,7 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: _isCheckingMessage
+              child: smsController.isChecking
                   ? SizedBox(
                       height: 20,
                       width: 20,
@@ -433,7 +780,62 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
     );
   }
 
-  Widget _buildBulkActionsBar() {
+  Widget _buildLatestResultCard(SmsDetectionController smsController) {
+    final result = smsController.latestResult!;
+    final isSpam = result.label.toLowerCase() == 'spam';
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isSpam
+            ? AppColors.threatRed.withOpacity(0.16)
+            : AppColors.safeGreen.withOpacity(0.16),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isSpam
+              ? AppColors.threatRed.withOpacity(0.35)
+              : AppColors.safeGreen.withOpacity(0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isSpam ? 'Potential Scam Detected' : 'Message Looks Safe',
+            style: TextStyle(
+              color: AppColors.trustWhite,
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Probability: ${result.probabilityPercent.toStringAsFixed(1)}%',
+            style: TextStyle(color: AppColors.trustWhite, fontSize: 12),
+          ),
+          if (result.reasonFlags.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Signals: ${result.reasonFlags.join(', ')}',
+              style: TextStyle(color: AppColors.trustWhite, fontSize: 12),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            'Risk Level: ${result.riskLevel} • Model: ${result.modelVersion}',
+            style: TextStyle(
+              color: AppColors.trustWhite.withOpacity(0.9),
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBulkActionsBar(SmsDetectionController smsController) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20),
       padding: const EdgeInsets.all(16),
@@ -451,56 +853,77 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
           color: AppColors.brandCyan.withOpacity(0.3),
           width: 1.5,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.brandCyan.withOpacity(0.15),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.check_circle,
-            color: AppColors.brandCyan,
-            size: 22,
-          ),
+          Icon(Icons.check_circle, color: AppColors.brandCyan, size: 22),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              '${_selectedIndices.length} selected',
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          OutlinedButton.icon(
-            onPressed: _handleBulkReport,
-            icon: Icon(Icons.flag_outlined, size: 16),
-            label: Text('Report All'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.warningAmber,
-              side: BorderSide(color: AppColors.warningAmber, width: 1.5),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            onPressed: () {
-              setState(() {
-                _selectedIndices.clear();
-              });
-            },
-            icon: Icon(Icons.close, color: AppColors.mutedSteel),
-            style: IconButton.styleFrom(
-              backgroundColor: AppColors.mutedSteel.withOpacity(0.1),
-              padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${_selectedIds.length} selected',
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final selectedItems = smsController.history
+                            .where((item) => _selectedIds.contains(item.id))
+                            .toList(growable: false);
+
+                        for (final item in selectedItems) {
+                          await Provider.of<SmsDetectionController>(
+                            context,
+                            listen: false,
+                          ).reportSmsItem(item: item);
+                        }
+
+                        if (!mounted) return;
+                        setState(() => _selectedIds.clear());
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: const Text('Selected SMS items reported.'),
+                            backgroundColor: AppColors.safeGreen,
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
+                      icon: Icon(Icons.flag_outlined, size: 16),
+                      label: Text('Report All'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.warningAmber,
+                        side: BorderSide(
+                          color: AppColors.warningAmber,
+                          width: 1.5,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => setState(() => _selectedIds.clear()),
+                      icon: Icon(Icons.close, color: AppColors.mutedSteel),
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppColors.mutedSteel.withOpacity(0.1),
+                        padding: const EdgeInsets.all(8),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],
@@ -508,44 +931,60 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
     );
   }
 
-  Widget _buildSMSLogs() {
-    if (_smsLogs.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.message_outlined,
-              color: AppColors.mutedSteel.withOpacity(0.5),
-              size: 64,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No messages found',
-              style: TextStyle(
-                color: AppColors.trustWhite.withOpacity(0.7),
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+  Widget _buildSMSLogsSliver(SmsDetectionController smsController) {
+    if (smsController.isLoadingHistory) {
+      return const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 28),
+          child: Center(child: CircularProgressIndicator()),
         ),
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-      itemCount: _smsLogs.length,
-      itemBuilder: (context, index) {
-        final sms = _smsLogs[index];
-        final isSelected = _selectedIndices.contains(index);
-        return _buildSMSLogCard(sms, index, isSelected);
-      },
+    if (smsController.history.isEmpty) {
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.message_outlined,
+                color: AppColors.mutedSteel.withOpacity(0.5),
+                size: 64,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'No SMS scans yet',
+                style: TextStyle(
+                  color: AppColors.trustWhite.withOpacity(0.7),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+      sliver: SliverList(
+        delegate: SliverChildBuilderDelegate((context, index) {
+          final item = smsController.history[index];
+          final isSelected = _selectedIds.contains(item.id);
+          return _buildSMSLogCard(item, isSelected);
+        }, childCount: smsController.history.length),
+      ),
     );
   }
 
-  Widget _buildSMSLogCard(Map<String, dynamic> sms, int index, bool isSelected) {
-    final isScam = sms['isScam'] as bool;
+  Widget _buildSMSLogCard(ScanHistoryItem item, bool isSelected) {
+    final isScam =
+        item.label.toLowerCase() == 'spam' ||
+        item.riskLevel.toLowerCase() == 'high';
+    final isReported = item.reportStatus == 'reported';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -559,14 +998,14 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                   AppColors.brandCyan.withOpacity(0.1),
                 ]
               : (isScam
-                  ? [
-                      AppColors.threatRed.withOpacity(0.15),
-                      AppColors.threatRed.withOpacity(0.05),
-                    ]
-                  : [
-                      AppColors.safeGreen.withOpacity(0.12),
-                      AppColors.safeGreen.withOpacity(0.04),
-                    ]),
+                    ? [
+                        AppColors.threatRed.withOpacity(0.15),
+                        AppColors.threatRed.withOpacity(0.05),
+                      ]
+                    : [
+                        AppColors.safeGreen.withOpacity(0.12),
+                        AppColors.safeGreen.withOpacity(0.04),
+                      ]),
         ),
         borderRadius: BorderRadius.circular(16),
         border: isSelected
@@ -577,50 +1016,29 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                     : AppColors.safeGreen.withOpacity(0.3),
                 width: 1,
               ),
-        boxShadow: [
-          BoxShadow(
-            color: isSelected
-                ? AppColors.brandCyan.withOpacity(0.2)
-                : (isScam
-                    ? AppColors.threatRed.withOpacity(0.12)
-                    : AppColors.safeGreen.withOpacity(0.12)),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header with checkbox and status
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
             child: Row(
               children: [
-                // Checkbox
                 Checkbox(
                   value: isSelected,
                   onChanged: (value) {
                     setState(() {
                       if (value == true) {
-                        _selectedIndices.add(index);
+                        _selectedIds.add(item.id);
                       } else {
-                        _selectedIndices.remove(index);
+                        _selectedIds.remove(item.id);
                       }
                     });
                   },
                   activeColor: AppColors.brandCyan,
                   checkColor: AppColors.brandNavy,
-                  side: BorderSide(
-                    color: AppColors.mutedSteel,
-                    width: 1.5,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(4),
-                  ),
                 ),
                 const SizedBox(width: 8),
-                // Status Icon
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
@@ -630,15 +1048,12 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(
-                    isScam
-                        ? Icons.shield_outlined
-                        : Icons.check_circle_outline,
+                    isScam ? Icons.shield_outlined : Icons.check_circle_outline,
                     color: isScam ? AppColors.threatRed : AppColors.safeGreen,
                     size: 22,
                   ),
                 ),
                 const SizedBox(width: 12),
-                // Sender Info
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -647,7 +1062,9 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              sms['sender'],
+                              item.sourceNumber == 'manual_input'
+                                  ? 'Manual Check'
+                                  : item.sourceNumber,
                               style: TextStyle(
                                 color: AppColors.textPrimary,
                                 fontSize: 15,
@@ -679,7 +1096,7 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        sms['number'],
+                        '${_formatProbabilityPercent(item.probabilityOrScore)}% • ${item.riskLevel}',
                         style: TextStyle(
                           color: AppColors.mutedSteel,
                           fontSize: 12,
@@ -692,7 +1109,6 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
               ],
             ),
           ),
-          // Message Preview
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: Container(
@@ -710,9 +1126,8 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                 ),
               ),
               child: Text(
-                sms['message'],
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
+                item.contentPreview,
+                softWrap: true,
                 style: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 13,
@@ -722,69 +1137,82 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
               ),
             ),
           ),
-          // Time and Actions
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.access_time,
-                  color: AppColors.mutedSteel,
-                  size: 14,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '${sms['time']} • ${sms['date']}',
-                  style: TextStyle(
-                    color: AppColors.mutedSteel,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const Spacer(),
-                // View Full Button
-                TextButton(
-                  onPressed: () {
-                    _showFullMessageDialog(sms);
-                  },
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.brandCyan,
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(
-                    'View Full',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                Row(
+                  children: [
+                    Icon(
+                      Icons.access_time,
+                      color: AppColors.mutedSteel,
+                      size: 14,
                     ),
-                  ),
-                ),
-                if (isScam) ...[
-                  const SizedBox(width: 12),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      _showReportDialog(sms);
-                    },
-                    icon: Icon(Icons.flag_outlined, size: 14),
-                    label: Text('Report'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.warningAmber,
-                      side: BorderSide(
-                        color: AppColors.warningAmber,
-                        width: 1.5,
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${formatClockTime(item.timestamp)} • ${historyDateLabel(item.timestamp)}',
+                        style: TextStyle(
+                          color: AppColors.mutedSteel,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextButton(
+                      onPressed: () => _showFullMessageDialog(item),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.brandCyan,
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        'View Full',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (isReported)
+                      Text(
+                        'Reported',
+                        style: TextStyle(
+                          color: AppColors.safeGreen,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      )
+                    else
+                      OutlinedButton.icon(
+                        onPressed: () => _reportSingle(item),
+                        icon: Icon(Icons.flag_outlined, size: 14),
+                        label: Text('Report'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.warningAmber,
+                          side: BorderSide(
+                            color: AppColors.warningAmber,
+                            width: 1.5,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -793,135 +1221,42 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
     );
   }
 
-  void _handleCheckSMS() async {
-    if (_manualCheckController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Please enter SMS text to check'),
-          backgroundColor: AppColors.warningAmber,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _isCheckingMessage = true;
-    });
-
-    // Simulate AI checking
-    await Future.delayed(const Duration(seconds: 2));
-
-    setState(() {
-      _isCheckingMessage = false;
-    });
-
-    // Show result
-    final isScam = _manualCheckController.text.toLowerCase().contains('urgent') ||
-        _manualCheckController.text.toLowerCase().contains('click') ||
-        _manualCheckController.text.toLowerCase().contains('prize');
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(
-              isScam ? Icons.warning : Icons.check_circle,
-              color: isScam ? AppColors.threatRed : AppColors.safeGreen,
-              size: 28,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              isScam ? 'Scam Detected!' : 'Message Safe',
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
+  Future<void> _reportSingle(ScanHistoryItem item) async {
+    final success = await Provider.of<SmsDetectionController>(
+      context,
+      listen: false,
+    ).reportSmsItem(item: item);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
         content: Text(
-          isScam
-              ? 'This message contains suspicious content and may be a scam attempt.'
-              : 'No scam indicators detected in this message.',
-          style: TextStyle(
-            color: AppColors.mutedSteel,
-            fontSize: 14,
-          ),
+          success
+              ? 'Message reported successfully'
+              : 'Failed to report message',
         ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _manualCheckController.clear();
-            },
-            child: Text('OK'),
-          ),
-        ],
+        backgroundColor: success ? AppColors.safeGreen : AppColors.threatRed,
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
-  void _showFullMessageDialog(Map<String, dynamic> sms) {
+  void _showFullMessageDialog(ScanHistoryItem item) {
+    final full = (item.details['raw_text'] as String?) ?? item.contentPreview;
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    sms['sender'],
-                    style: TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                if (sms['isScam'])
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.threatRed.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      'SCAM',
-                      style: TextStyle(
-                        color: AppColors.threatRed,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              sms['number'],
-              style: TextStyle(
-                color: AppColors.mutedSteel,
-                fontSize: 13,
-              ),
-            ),
-          ],
+        title: Text(
+          'SMS Details',
+          style: TextStyle(
+            color: AppColors.textPrimary,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         content: SingleChildScrollView(
           child: Text(
-            sms['message'],
+            full,
             style: TextStyle(
               color: AppColors.textPrimary,
               fontSize: 14,
@@ -939,123 +1274,17 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
     );
   }
 
-  void _showReportDialog(Map<String, dynamic> sms) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.report_outlined, color: AppColors.warningAmber),
-            const SizedBox(width: 10),
-            Text(
-              'Report SMS',
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Report this message as spam or scam to help improve our detection system.',
-          style: TextStyle(
-            color: AppColors.mutedSteel,
-            fontSize: 14,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Message reported successfully'),
-                  backgroundColor: AppColors.safeGreen,
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.warningAmber,
-              foregroundColor: AppColors.brandNavy,
-            ),
-            child: Text('Report'),
-          ),
-        ],
-      ),
-    );
-  }
+  String _formatProbabilityPercent(double value) {
+    if (value.isNaN || value.isInfinite) {
+      return '0.0';
+    }
 
-  void _handleBulkReport() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.report_outlined, color: AppColors.warningAmber),
-            const SizedBox(width: 10),
-            Text(
-              'Bulk Report',
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Report ${_selectedIndices.length} selected messages as spam/scam?',
-          style: TextStyle(
-            color: AppColors.mutedSteel,
-            fontSize: 14,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              setState(() {
-                _selectedIndices.clear();
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Messages reported successfully'),
-                  backgroundColor: AppColors.safeGreen,
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.warningAmber,
-              foregroundColor: AppColors.brandNavy,
-            ),
-            child: Text('Report All'),
-          ),
-        ],
-      ),
-    );
+    final normalized = value <= 1.0 ? value : value / 100.0;
+    final clamped = normalized.clamp(0.0, 1.0).toDouble();
+    return (clamped * 100).toStringAsFixed(1);
   }
 }
 
-// Circuit background painter
 class _CircuitPainter extends CustomPainter {
   final Color color;
 

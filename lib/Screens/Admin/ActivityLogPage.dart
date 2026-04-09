@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
 
 class ActivityLogPage extends StatefulWidget {
-  const ActivityLogPage({Key? key}) : super(key: key);
+  const ActivityLogPage({super.key});
 
   @override
   State<ActivityLogPage> createState() => _ActivityLogPageState();
@@ -246,11 +246,7 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
                 ),
               );
             },
-            icon: Icon(
-              Icons.refresh,
-              color: AppColors.brandCyan,
-              size: 26,
-            ),
+            icon: Icon(Icons.refresh, color: AppColors.brandCyan, size: 26),
           ),
         ],
       ),
@@ -284,11 +280,7 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
             color: AppColors.mutedSteel.withOpacity(0.6),
             fontSize: 14,
           ),
-          prefixIcon: Icon(
-            Icons.search,
-            color: AppColors.brandCyan,
-            size: 22,
-          ),
+          prefixIcon: Icon(Icons.search, color: AppColors.brandCyan, size: 22),
           suffixIcon: _searchController.text.isNotEmpty
               ? IconButton(
                   onPressed: () {
@@ -345,7 +337,12 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
               child: _buildFilterDropdown(
                 label: 'Date',
                 value: _selectedDateFilter,
-                items: ['Last 7 Days', 'Last 30 Days', 'Last 3 Months', 'All Time'],
+                items: [
+                  'Last 7 Days',
+                  'Last 30 Days',
+                  'Last 3 Months',
+                  'All Time',
+                ],
                 onChanged: (value) {
                   setState(() {
                     _selectedDateFilter = value!;
@@ -393,20 +390,14 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
         child: DropdownButton<String>(
           value: value,
           isExpanded: true,
-          icon: Icon(
-            Icons.arrow_drop_down,
-            color: AppColors.brandCyan,
-          ),
+          icon: Icon(Icons.arrow_drop_down, color: AppColors.brandCyan),
           style: TextStyle(
             color: AppColors.textPrimary,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
           items: items.map((String item) {
-            return DropdownMenuItem<String>(
-              value: item,
-              child: Text(item),
-            );
+            return DropdownMenuItem<String>(value: item, child: Text(item));
           }).toList(),
           onChanged: onChanged,
         ),
@@ -489,7 +480,10 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
                   ],
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.brandCyan.withOpacity(0.1),
                     borderRadius: BorderRadius.circular(8),
@@ -600,7 +594,10 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: getTypeColor(log['type']).withOpacity(0.15),
                           borderRadius: BorderRadius.circular(6),
@@ -687,11 +684,7 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
-            Icon(
-              log['icon'],
-              color: AppColors.brandCyan,
-              size: 24,
-            ),
+            Icon(log['icon'], color: AppColors.brandCyan, size: 24),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -852,11 +845,7 @@ class _ActivityLogPageState extends State<ActivityLogPage> {
         ),
         child: Row(
           children: [
-            Icon(
-              icon,
-              color: AppColors.brandCyan,
-              size: 24,
-            ),
+            Icon(icon, color: AppColors.brandCyan, size: 24),
             const SizedBox(width: 12),
             Text(
               format,

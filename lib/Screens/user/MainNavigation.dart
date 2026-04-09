@@ -6,7 +6,7 @@ import 'package:cybershield_ai/Screens/user/SmSHistory.dart';
 import 'package:cybershield_ai/Screens/user/Image_Detection.dart';
 
 class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({Key? key}) : super(key: key);
+  const MainNavigationScreen({super.key});
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
@@ -24,71 +24,72 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
+
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
-        children: _screens,
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              AppColors.brandCyan.withOpacity(0.15),
-              AppColors.brandCyan.withOpacity(0.08),
-            ],
-          ),
-          border: Border(
-            top: BorderSide(
-              color: AppColors.brandCyan.withOpacity(0.3),
-              width: 1.5,
+      body: IndexedStack(index: _currentIndex, children: _screens),
+      bottomNavigationBar: isKeyboardOpen
+          ? null
+          : Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    AppColors.brandCyan.withOpacity(0.15),
+                    AppColors.brandCyan.withOpacity(0.08),
+                  ],
+                ),
+                border: Border(
+                  top: BorderSide(
+                    color: AppColors.brandCyan.withOpacity(0.3),
+                    width: 1.5,
+                  ),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.brandCyan.withOpacity(0.15),
+                    blurRadius: 24,
+                    offset: const Offset(0, -4),
+                    spreadRadius: 3,
+                  ),
+                ],
+              ),
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _buildNavItem(
+                        icon: Icons.dashboard_outlined,
+                        activeIcon: Icons.dashboard,
+                        label: 'Home',
+                        index: 0,
+                      ),
+                      _buildNavItem(
+                        icon: Icons.phone_outlined,
+                        activeIcon: Icons.phone,
+                        label: 'Calls',
+                        index: 1,
+                      ),
+                      _buildNavItem(
+                        icon: Icons.sms_outlined,
+                        activeIcon: Icons.sms,
+                        label: 'SMS',
+                        index: 2,
+                      ),
+                      _buildNavItem(
+                        icon: Icons.image_outlined,
+                        activeIcon: Icons.image,
+                        label: 'Images',
+                        index: 3,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.brandCyan.withOpacity(0.15),
-              blurRadius: 24,
-              offset: const Offset(0, -4),
-              spreadRadius: 3,
-            ),
-          ],
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildNavItem(
-                  icon: Icons.dashboard_outlined,
-                  activeIcon: Icons.dashboard,
-                  label: 'Home',
-                  index: 0,
-                ),
-                _buildNavItem(
-                  icon: Icons.phone_outlined,
-                  activeIcon: Icons.phone,
-                  label: 'Calls',
-                  index: 1,
-                ),
-                _buildNavItem(
-                  icon: Icons.sms_outlined,
-                  activeIcon: Icons.sms,
-                  label: 'SMS',
-                  index: 2,
-                ),
-                _buildNavItem(
-                  icon: Icons.image_outlined,
-                  activeIcon: Icons.image,
-                  label: 'Images',
-                  index: 3,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 

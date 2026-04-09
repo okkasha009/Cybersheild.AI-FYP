@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "733351550651",
+    "project_id": "cybers-aa575",
+    "storage_bucket": "cybers-aa575.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:733351550651:android:72c11d7459c39d31ac139e",
+        "android_client_info": {
+          "package_name": "com.example.cybershield_ai"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "733351550651-lntrsvv2dpdh854uae7f2dfbfjavueju.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.cybershield_ai",
+            "certificate_hash": "582cae5e00d47bb9cb57b07785ef61cc9cd09d0f"
+          }
+        },
+        {
+          "client_id": "733351550651-njrmhpn8hbooedt87p6bs3goil5u6fi1.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB_8bx8Qfu2tBfs_3c4z7STOrR6swx1wdk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "733351550651-njrmhpn8hbooedt87p6bs3goil5u6fi1.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

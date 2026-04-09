@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cybershield_ai/data/services/auth_service.dart';
+import 'package:cybershield_ai/Screens/user/AdditionalInfo_Screen.dart';
 import 'package:cybershield_ai/Screens/user/SignUp_Screen.dart';
 import 'package:cybershield_ai/Screens/user/ForgotPassword.dart';
 import 'package:cybershield_ai/Screens/user/MainNavigation.dart';
 import 'package:cybershield_ai/Screens/Admin/AdminLogin_Screen.dart';
+import 'package:provider/provider.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({Key? key}) : super(key: key);
+  const LoginScreen({super.key});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -14,14 +18,16 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _usernameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _rememberMe = false;
   bool _obscurePassword = true;
+  bool _isLoading = false;
+  bool _isGoogleLoading = false;
 
   @override
   void dispose() {
-    _usernameController.dispose();
+    _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -122,15 +128,21 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Username field
+                            // Email field
                             _buildInputField(
-                              controller: _usernameController,
-                              label: 'Username',
-                              hint: 'Enter your username',
-                              icon: Icons.person_outline,
+                              controller: _emailController,
+                              label: 'Email',
+                              hint: 'Enter your email address',
+                              icon: Icons.email_outlined,
+                              keyboardType: TextInputType.emailAddress,
                               validator: (value) {
                                 if (value == null || value.isEmpty) {
-                                  return 'Please enter your username';
+                                  return 'Please enter your email';
+                                }
+                                if (!RegExp(
+                                  r'^[\w\-\.]+@([\w\-]+\.)+[\w\-]{2,4}$',
+                                ).hasMatch(value)) {
+                                  return 'Please enter a valid email';
                                 }
                                 return null;
                               },
@@ -208,7 +220,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             SizedBox(
                               height: 54,
                               child: ElevatedButton(
-                                onPressed: _handleLogin,
+                                onPressed: (_isLoading || _isGoogleLoading)
+                                    ? null
+                                    : _handleLogin,
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppColors.brandCyan,
                                   foregroundColor: AppColors.brandNavy,
@@ -216,16 +230,45 @@ class _LoginScreenState extends State<LoginScreen> {
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                   ),
-                                  shadowColor: AppColors.brandCyan.withOpacity(0.3),
-                                ),
-                                child: const Text(
-                                  'Login',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 0.5,
+                                  shadowColor: AppColors.brandCyan.withOpacity(
+                                    0.3,
                                   ),
                                 ),
+                                child: _isLoading
+                                    ? Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: const [
+                                          SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.2,
+                                              valueColor:
+                                                  AlwaysStoppedAnimation<Color>(
+                                                    Colors.white,
+                                                  ),
+                                            ),
+                                          ),
+                                          SizedBox(width: 12),
+                                          Text(
+                                            'Signing in...',
+                                            style: TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.bold,
+                                              letterSpacing: 0.5,
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    : const Text(
+                                        'Login',
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold,
+                                          letterSpacing: 0.5,
+                                        ),
+                                      ),
                               ),
                             ),
                             const SizedBox(height: 16),
@@ -233,7 +276,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             SizedBox(
                               height: 54,
                               child: OutlinedButton.icon(
-                                onPressed: _handleGoogleSignIn,
+                                onPressed: (_isLoading || _isGoogleLoading)
+                                    ? null
+                                    : _handleGoogleSignIn,
                                 icon: Image.asset(
                                   'assets/images/google_icon.png',
                                   width: 22,
@@ -246,18 +291,32 @@ class _LoginScreenState extends State<LoginScreen> {
                                     );
                                   },
                                 ),
-                                label: const Text(
-                                  'Sign in with Google',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                                label: _isGoogleLoading
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.2,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                                AppColors.brandNavy,
+                                              ),
+                                        ),
+                                      )
+                                    : const Text(
+                                        'Sign in with Google',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
                                 style: OutlinedButton.styleFrom(
                                   backgroundColor: Colors.white,
                                   foregroundColor: AppColors.textPrimary,
                                   side: BorderSide(
-                                    color: AppColors.mutedSteel.withOpacity(0.4),
+                                    color: AppColors.mutedSteel.withOpacity(
+                                      0.4,
+                                    ),
                                     width: 1.5,
                                   ),
                                   shape: RoundedRectangleBorder(
@@ -295,7 +354,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                 Text(
                                   "Don't have an account? ",
                                   style: TextStyle(
-                                    color: AppColors.trustWhite.withOpacity(0.8),
+                                    color: AppColors.trustWhite.withOpacity(
+                                      0.8,
+                                    ),
                                     fontSize: 14,
                                   ),
                                 ),
@@ -308,7 +369,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                       vertical: 8,
                                     ),
                                     minimumSize: Size.zero,
-                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
                                   ),
                                   child: const Text(
                                     'Sign Up',
@@ -394,7 +456,9 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           style: TextButton.styleFrom(
-                            backgroundColor: AppColors.warningAmber.withOpacity(0.1),
+                            backgroundColor: AppColors.warningAmber.withOpacity(
+                              0.1,
+                            ),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
                               vertical: 10,
@@ -428,6 +492,7 @@ class _LoginScreenState extends State<LoginScreen> {
     required IconData icon,
     bool obscureText = false,
     Widget? suffixIcon,
+    TextInputType? keyboardType,
     String? Function(String?)? validator,
   }) {
     return Column(
@@ -445,6 +510,7 @@ class _LoginScreenState extends State<LoginScreen> {
         TextFormField(
           controller: controller,
           obscureText: obscureText,
+          keyboardType: keyboardType,
           validator: validator,
           style: TextStyle(
             color: AppColors.textPrimary,
@@ -458,11 +524,7 @@ class _LoginScreenState extends State<LoginScreen> {
               fontSize: 14,
               fontWeight: FontWeight.w400,
             ),
-            prefixIcon: Icon(
-              icon,
-              color: AppColors.mutedSteel,
-              size: 20,
-            ),
+            prefixIcon: Icon(icon, color: AppColors.mutedSteel, size: 20),
             suffixIcon: suffixIcon,
             filled: true,
             fillColor: Colors.white,
@@ -509,27 +571,128 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _handleLogin() {
-    if (_formKey.currentState!.validate()) {
-      // Navigate to Dashboard
+    _performSignIn();
+  }
+
+  Future<void> _performSignIn() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final email = _emailController.text.trim();
+      final password = _passwordController.text;
+
+      final cred = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      if (cred.user != null && cred.user!.emailVerified == false) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Please verify your email before signing in.'),
+            backgroundColor: AppColors.warningAmber,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
       );
+    } on FirebaseAuthException catch (e) {
+      final message = e.message ?? 'Sign in failed';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('An unexpected error occurred'),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  void _handleGoogleSignIn() {
-    // TODO: Implement Google Sign In
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Google Sign In coming soon!'),
-        backgroundColor: AppColors.brandCyan,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+  Future<void> _handleGoogleSignIn() async {
+    if (_isLoading || _isGoogleLoading) {
+      return;
+    }
+
+    setState(() {
+      _isGoogleLoading = true;
+    });
+
+    try {
+      final authService = Provider.of<AuthService>(context, listen: false);
+      final result = await authService.signInWithGoogle();
+
+      if (!mounted) {
+        return;
+      }
+
+      final user = result.user;
+      if (result.needsProfileForm) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AdditionalInfoScreen(
+              fullName: (user.displayName ?? '').trim(),
+              email: (user.email ?? '').trim(),
+              uid: user.uid,
+            ),
+          ),
+        );
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+        );
+      }
+    } on AuthServiceException catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: e.isCancellation
+              ? AppColors.warningAmber
+              : AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
         ),
-      ),
-    );
+      );
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Google sign in failed. Please try again.'),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isGoogleLoading = false;
+        });
+      }
+    }
   }
 
   void _handleForgotPassword() {

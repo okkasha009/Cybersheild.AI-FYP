@@ -3,10 +3,11 @@ import 'package:cybershield_ai/constant/colors/colors.dart';
 import 'dart:math' as math;
 
 class MultiDeviceSynchronization extends StatefulWidget {
-  const MultiDeviceSynchronization({Key? key}) : super(key: key);
+  const MultiDeviceSynchronization({super.key});
 
   @override
-  State<MultiDeviceSynchronization> createState() => _MultiDeviceSynchronizationState();
+  State<MultiDeviceSynchronization> createState() =>
+      _MultiDeviceSynchronizationState();
 }
 
 class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
@@ -252,7 +253,9 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
                     Text(
                       _isSyncing ? 'Syncing...' : 'All devices synced',
                       style: TextStyle(
-                        color: _isSyncing ? AppColors.brandCyan : AppColors.safeGreen,
+                        color: _isSyncing
+                            ? AppColors.brandCyan
+                            : AppColors.safeGreen,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -284,8 +287,12 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
                   builder: (context, child) {
                     return CustomPaint(
                       painter: _CircularProgressPainter(
-                        progress: _isSyncing ? _animationController.value : _syncProgress,
-                        progressColor: _isSyncing ? AppColors.brandCyan : AppColors.safeGreen,
+                        progress: _isSyncing
+                            ? _animationController.value
+                            : _syncProgress,
+                        progressColor: _isSyncing
+                            ? AppColors.brandCyan
+                            : AppColors.safeGreen,
                         backgroundColor: AppColors.mutedSteel.withOpacity(0.2),
                         isAnimating: _isSyncing,
                       ),
@@ -298,7 +305,9 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
                 children: [
                   Icon(
                     _isSyncing ? Icons.sync : Icons.cloud_done,
-                    color: _isSyncing ? AppColors.brandCyan : AppColors.safeGreen,
+                    color: _isSyncing
+                        ? AppColors.brandCyan
+                        : AppColors.safeGreen,
                     size: 48,
                   ),
                   const SizedBox(height: 8),
@@ -337,11 +346,7 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.info_outline,
-                  color: AppColors.brandCyan,
-                  size: 20,
-                ),
+                Icon(Icons.info_outline, color: AppColors.brandCyan, size: 20),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -368,10 +373,7 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
       height: 54,
       child: ElevatedButton.icon(
         onPressed: _isSyncing ? null : _startManualSync,
-        icon: Icon(
-          _isSyncing ? Icons.sync : Icons.sync,
-          size: 22,
-        ),
+        icon: Icon(_isSyncing ? Icons.sync : Icons.sync, size: 22),
         label: Text(
           _isSyncing ? 'Syncing...' : 'Manual Sync',
           style: TextStyle(
@@ -460,11 +462,7 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
             color: AppColors.brandCyan.withOpacity(0.1),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(
-            icon,
-            color: AppColors.brandCyan,
-            size: 20,
-          ),
+          child: Icon(icon, color: AppColors.brandCyan, size: 20),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -494,7 +492,7 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
         Switch(
           value: value,
           onChanged: (newValue) {},
-          activeColor: AppColors.brandCyan,
+          activeThumbColor: AppColors.brandCyan,
           inactiveThumbColor: AppColors.mutedSteel,
         ),
       ],
@@ -568,11 +566,7 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
               color: AppColors.brandCyan.withOpacity(0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(
-              device['icon'],
-              color: AppColors.brandCyan,
-              size: 28,
-            ),
+            child: Icon(device['icon'], color: AppColors.brandCyan, size: 28),
           ),
           const SizedBox(width: 16),
           // Device Info
@@ -594,7 +588,10 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
                     ),
                     if (device['isOnline'])
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.safeGreen.withOpacity(0.15),
                           borderRadius: BorderRadius.circular(6),
@@ -665,11 +662,7 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
             children: [
               IconButton(
                 onPressed: () => _syncDevice(device),
-                icon: Icon(
-                  Icons.sync,
-                  color: AppColors.brandCyan,
-                  size: 22,
-                ),
+                icon: Icon(Icons.sync, color: AppColors.brandCyan, size: 22),
                 style: IconButton.styleFrom(
                   backgroundColor: AppColors.brandCyan.withOpacity(0.1),
                   shape: RoundedRectangleBorder(
@@ -740,9 +733,7 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
         content: Text('Syncing ${device['name']}...'),
         backgroundColor: AppColors.brandCyan,
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
   }
@@ -768,10 +759,7 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
         ),
         content: Text(
           'Are you sure you want to remove "${device['name']}" from your connected devices?',
-          style: TextStyle(
-            color: AppColors.mutedSteel,
-            fontSize: 14,
-          ),
+          style: TextStyle(color: AppColors.mutedSteel, fontSize: 14),
         ),
         actions: [
           TextButton(
@@ -837,10 +825,7 @@ class _MultiDeviceSynchronizationState extends State<MultiDeviceSynchronization>
           children: [
             Text(
               'Configure how and when your devices sync:',
-              style: TextStyle(
-                color: AppColors.mutedSteel,
-                fontSize: 13,
-              ),
+              style: TextStyle(color: AppColors.mutedSteel, fontSize: 13),
             ),
             const SizedBox(height: 16),
             _buildDialogOption('Sync Frequency', 'Every 30 minutes'),

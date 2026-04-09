@@ -1,10 +1,18 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
-import 'package:cybershield_ai/Screens/user/MainNavigation.dart';
+import 'package:cybershield_ai/core/utils/history_date_utils.dart';
+import 'package:cybershield_ai/data/models/scan_history_item.dart';
+import 'package:cybershield_ai/data/models/scan_records.dart';
+import 'package:cybershield_ai/data/services/scan_history_service.dart';
+import 'package:cybershield_ai/services/image_detection_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
+import 'dart:ui';
 
 class ImageDetectionScreen extends StatefulWidget {
-  const ImageDetectionScreen({Key? key}) : super(key: key);
+  const ImageDetectionScreen({super.key});
 
   @override
   State<ImageDetectionScreen> createState() => _ImageDetectionScreenState();
@@ -12,11 +20,26 @@ class ImageDetectionScreen extends StatefulWidget {
 
 class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
   File? _selectedImage;
+  final ImagePicker _picker = ImagePicker();
+  final ImageDetectionService _imageDetectionService = ImageDetectionService();
   bool _isAnalyzing = false;
   bool _showResult = false;
   bool _isReal = true;
   double _confidence = 0.0;
+  String _resultLabel = '';
+  String? _analysisError;
   String? _feedback;
+  bool _isLoadingHistory = false;
+  String? _historyError;
+  List<ScanHistoryItem> _imageHistory = <ScanHistoryItem>[];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadImageHistory();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +70,8 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
                       children: [
                         // Upload Card
                         _buildUploadCard(),
+                        const SizedBox(height: 20),
+                        _buildImageHistorySection(),
                         if (_showResult) ...[
                           const SizedBox(height: 24),
                           // Detection Result
@@ -71,6 +96,94 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
     );
   }
 
+  Widget _buildImageHistorySection() {
+    return _glassCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Recent Image Scans',
+                style: TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              TextButton(
+                onPressed: _isLoadingHistory ? null : _loadImageHistory,
+                child: Text('Refresh'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_isLoadingHistory)
+            const Center(child: CircularProgressIndicator())
+          else if (_historyError != null)
+            Text(
+              _historyError!,
+              style: TextStyle(color: AppColors.threatRed, fontSize: 12),
+            )
+          else if (_imageHistory.isEmpty)
+            Text(
+              'No image scans yet.',
+              style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
+            )
+          else
+            ..._imageHistory.take(6).map((item) {
+              final isThreat = item.label.toLowerCase() != 'real';
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.brandNavy.withOpacity(0.35),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isThreat
+                        ? AppColors.threatRed.withOpacity(0.3)
+                        : AppColors.safeGreen.withOpacity(0.3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      isThreat ? Icons.warning_amber_rounded : Icons.verified,
+                      color: isThreat ? AppColors.threatRed : AppColors.safeGreen,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${item.label.toUpperCase()} ${(item.probabilityOrScore * 100).toStringAsFixed(1)}%',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      historyDateLabel(item.timestamp),
+                      style: TextStyle(
+                        color: AppColors.mutedSteel,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
   Widget _buildHeader() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -89,10 +202,10 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
           // Back button
           IconButton(
             onPressed: () {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
-              );
+              final navigator = Navigator.of(context);
+              if (navigator.canPop()) {
+                navigator.pop();
+              }
             },
             icon: const Icon(
               Icons.arrow_back_ios_new,
@@ -169,30 +282,8 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
   }
 
   Widget _buildUploadCard() {
-    return Container(
+    return _glassCard(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppColors.brandCyan.withOpacity(0.15),
-            AppColors.brandCyan.withOpacity(0.05),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.brandCyan.withOpacity(0.2),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.brandCyan.withOpacity(0.1),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -243,6 +334,35 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
           else
             _buildImagePreview(),
         ],
+      ),
+    );
+  }
+
+  Widget _glassCard({
+    required Widget child,
+    EdgeInsets? padding,
+    double radius = 20,
+  }) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: Container(
+          padding: padding ?? const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white.withOpacity(0.06),
+                Colors.white.withOpacity(0.02),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: Colors.white.withOpacity(0.08)),
+          ),
+          child: child,
+        ),
       ),
     );
   }
@@ -368,11 +488,7 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
         ),
         child: Row(
           children: [
-            Icon(
-              icon,
-              color: AppColors.brandCyan,
-              size: 20,
-            ),
+            Icon(icon, color: AppColors.brandCyan, size: 20),
             const SizedBox(width: 8),
             Text(
               label,
@@ -473,7 +589,9 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.brandCyan,
                   foregroundColor: AppColors.brandNavy,
-                  disabledBackgroundColor: AppColors.mutedSteel.withOpacity(0.3),
+                  disabledBackgroundColor: AppColors.mutedSteel.withOpacity(
+                    0.3,
+                  ),
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -483,35 +601,36 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
             ),
           ],
         ),
+        if (_analysisError != null) ...[
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.threatRed.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AppColors.threatRed.withOpacity(0.25),
+                width: 1,
+              ),
+            ),
+            child: Text(
+              _analysisError!,
+              style: TextStyle(
+                color: AppColors.threatRed,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
 
   Widget _buildDetectionResult() {
-    return Container(
+    return _glassCard(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppColors.warningAmber.withOpacity(0.12),
-            AppColors.warningAmber.withOpacity(0.04),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.warningAmber.withOpacity(0.2),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.warningAmber.withOpacity(0.1),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
         children: [
           Row(
@@ -556,7 +675,10 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: _isReal
                       ? AppColors.safeGreen.withOpacity(0.15)
@@ -570,7 +692,7 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
                   ),
                 ),
                 child: Text(
-                  _isReal ? 'REAL' : 'FAKE',
+                  _resultLabel.toUpperCase(),
                   style: TextStyle(
                     color: _isReal ? AppColors.safeGreen : AppColors.threatRed,
                     fontSize: 14,
@@ -596,7 +718,7 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Confidence Level',
+                      'Confidence Score',
                       style: TextStyle(
                         color: AppColors.textPrimary,
                         fontSize: 13,
@@ -604,7 +726,7 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
                       ),
                     ),
                     Text(
-                      '${(_confidence * 100).toStringAsFixed(1)}%',
+                      '${(_confidence * 100).toStringAsFixed(2)}%',
                       style: TextStyle(
                         color: AppColors.brandCyan,
                         fontSize: 14,
@@ -623,6 +745,38 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
                       _isReal ? AppColors.safeGreen : AppColors.threatRed,
                     ),
                     minHeight: 8,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          // Clear text output so users can read exact backend values quickly.
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.mutedSteel.withOpacity(0.06),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Final Result: $_resultLabel',
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Confidence Score: ${(_confidence * 100).toStringAsFixed(2)}%',
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
@@ -674,30 +828,8 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
   }
 
   Widget _buildFeedbackSection() {
-    return Container(
+    return _glassCard(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppColors.brandCyan.withOpacity(0.12),
-            AppColors.brandCyan.withOpacity(0.04),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.brandCyan.withOpacity(0.2),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.brandCyan.withOpacity(0.1),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -799,30 +931,8 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
   }
 
   Widget _buildSubmitForReview() {
-    return Container(
+    return _glassCard(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppColors.threatRed.withOpacity(0.12),
-            AppColors.threatRed.withOpacity(0.04),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.threatRed.withOpacity(0.2),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.threatRed.withOpacity(0.1),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -869,11 +979,7 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.info_outline,
-                  color: AppColors.mutedSteel,
-                  size: 16,
-                ),
+                Icon(Icons.info_outline, color: AppColors.mutedSteel, size: 16),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -911,7 +1017,10 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(Icons.photo_library_outlined, color: AppColors.brandCyan),
+              leading: Icon(
+                Icons.photo_library_outlined,
+                color: AppColors.brandCyan,
+              ),
               title: Text('Gallery'),
               onTap: () {
                 Navigator.pop(context);
@@ -919,7 +1028,10 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
               },
             ),
             ListTile(
-              leading: Icon(Icons.camera_alt_outlined, color: AppColors.brandCyan),
+              leading: Icon(
+                Icons.camera_alt_outlined,
+                color: AppColors.brandCyan,
+              ),
               title: Text('Camera'),
               onTap: () {
                 Navigator.pop(context);
@@ -933,55 +1045,180 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
   }
 
   void _pickFromGallery() {
-    // TODO: Implement image picker from gallery
-    // Simulating image selection
-    setState(() {
-      // _selectedImage = File('path/to/image');
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Gallery picker coming soon!'),
-        backgroundColor: AppColors.brandCyan,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
+    _pickImage(ImageSource.gallery);
   }
 
   void _pickFromCamera() {
-    // TODO: Implement camera picker
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Camera picker coming soon!'),
-        backgroundColor: AppColors.brandCyan,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
+    _pickImage(ImageSource.camera);
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final XFile? picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (picked != null) {
+        setState(() {
+          _selectedImage = File(picked.path);
+          _showResult = false;
+          _analysisError = null;
+          _resultLabel = '';
+          _confidence = 0.0;
+          _feedback = null;
+        });
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to pick image: ${e.toString()}'),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+    }
   }
 
   void _removeImage() {
     setState(() {
       _selectedImage = null;
       _showResult = false;
+      _analysisError = null;
+      _resultLabel = '';
+      _confidence = 0.0;
       _feedback = null;
     });
   }
 
   void _analyzeImage() async {
+    if (_selectedImage == null) {
+      setState(() {
+        _analysisError = 'Please select an image first.';
+        _showResult = false;
+      });
+      return;
+    }
+
     setState(() {
       _isAnalyzing = true;
+      _analysisError = null;
+      _showResult = false;
+      _feedback = null;
     });
 
-    // Simulate AI analysis
-    await Future.delayed(const Duration(seconds: 3));
+    try {
+      // Call the real FastAPI backend. No local/random prediction logic.
+      final result = await _imageDetectionService.predictImage(_selectedImage!);
+      if (!mounted) return;
 
+      final normalizedLabel = result.label.toLowerCase().trim();
+
+      setState(() {
+        _resultLabel = normalizedLabel.isEmpty ? 'unknown' : normalizedLabel;
+        _isReal = _resultLabel == 'real';
+        _confidence = result.probability.clamp(0.0, 1.0).toDouble();
+        _showResult = true;
+      });
+
+      await _saveImageScan(result);
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        // On failure: clear stale result and show real network/backend error.
+        _showResult = false;
+        _resultLabel = '';
+        _confidence = 0.0;
+        _analysisError = 'Analysis failed: ${e.toString()}';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isAnalyzing = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadImageHistory() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      if (!mounted) return;
+      setState(() {
+        _imageHistory = <ScanHistoryItem>[];
+        _historyError = 'Please sign in to view image history.';
+      });
+      return;
+    }
+
+    if (!mounted) return;
     setState(() {
-      _isAnalyzing = false;
-      _showResult = true;
-      // Random result for demo
-      _isReal = DateTime.now().second % 2 == 0;
-      _confidence = 0.85 + (DateTime.now().millisecond % 15) / 100;
+      _isLoadingHistory = true;
+      _historyError = null;
+    });
+
+    try {
+      final service = Provider.of<ScanHistoryService>(context, listen: false);
+      final records = await service.fetchImageScans(uid, limit: 200);
+      if (!mounted) return;
+      setState(() {
+        _imageHistory = records
+            .map((record) => record.toHistoryItem())
+            .toList(growable: false);
+      });
+    } on Exception catch (e) {
+      if (!mounted) return;
+      final message = e.toString().contains('permission-denied')
+          ? 'Permission denied while loading image history.'
+          : 'Failed to load image history.';
+      setState(() {
+        _historyError = message;
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingHistory = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _saveImageScan(ImageDetectionResult result) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || _selectedImage == null) {
+      return;
+    }
+
+    final now = DateTime.now();
+    final normalizedLabel = result.label.toLowerCase().trim();
+    final riskLevel = normalizedLabel == 'real' ? 'low' : 'high';
+    final docId = 'image_${now.microsecondsSinceEpoch}';
+
+    final record = ImageScanRecord(
+      id: docId,
+      userId: uid,
+      label: normalizedLabel.isEmpty ? 'unknown' : normalizedLabel,
+      probability: result.probability.clamp(0.0, 1.0).toDouble(),
+      timestamp: now,
+      imagePath: _selectedImage!.path,
+      decisionSource: result.decisionSource,
+      riskLevel: riskLevel,
+      extra: <String, dynamic>{
+        'filename': _selectedImage!.path.split('\\').last,
+      },
+    );
+
+    final service = Provider.of<ScanHistoryService>(context, listen: false);
+    await service.saveImageScan(record);
+
+    if (!mounted) return;
+    setState(() {
+      _imageHistory = <ScanHistoryItem>[record.toHistoryItem(), ..._imageHistory];
     });
   }
 
@@ -1006,10 +1243,7 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
         ),
         content: Text(
           'Submit this image for manual review? Our team will analyze it and use it to improve the AI model.',
-          style: TextStyle(
-            color: AppColors.mutedSteel,
-            fontSize: 14,
-          ),
+          style: TextStyle(color: AppColors.mutedSteel, fontSize: 14),
         ),
         actions: [
           TextButton(
@@ -1067,10 +1301,7 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
             children: [
               Text(
                 'Our AI analyzes images to detect if they are real or AI-generated by examining:',
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 14,
-                ),
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
               ),
               const SizedBox(height: 12),
               _buildInfoPoint('Pixel patterns and artifacts'),
@@ -1104,19 +1335,12 @@ class _ImageDetectionScreenState extends State<ImageDetectionScreen> {
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          Icon(
-            Icons.check_circle,
-            color: AppColors.brandCyan,
-            size: 16,
-          ),
+          Icon(Icons.check_circle, color: AppColors.brandCyan, size: 16),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               text,
-              style: TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: 13,
-              ),
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 13),
             ),
           ),
         ],
@@ -1134,13 +1358,13 @@ class DashedBorder extends StatelessWidget {
   final double dashGap;
 
   const DashedBorder({
-    Key? key,
+    super.key,
     required this.child,
     required this.color,
     this.strokeWidth = 2,
     this.dashLength = 8,
     this.dashGap = 6,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1177,10 +1401,12 @@ class _DashedBorderPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
 
     final path = Path()
-      ..addRRect(RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, 0, size.width, size.height),
-        const Radius.circular(16),
-      ));
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, 0, size.width, size.height),
+          const Radius.circular(16),
+        ),
+      );
 
     _drawDashedPath(canvas, path, paint);
   }
@@ -1190,10 +1416,7 @@ class _DashedBorderPainter extends CustomPainter {
     for (final metric in pathMetrics) {
       double distance = 0;
       while (distance < metric.length) {
-        final segment = metric.extractPath(
-          distance,
-          distance + dashLength,
-        );
+        final segment = metric.extractPath(distance, distance + dashLength);
         canvas.drawPath(segment, paint);
         distance += dashLength + dashGap;
       }
