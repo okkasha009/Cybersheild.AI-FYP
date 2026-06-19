@@ -8,6 +8,7 @@ import 'package:cybershield_ai/data/services/call_action_service.dart';
 import 'package:cybershield_ai/data/services/call_detection_service.dart';
 import 'package:cybershield_ai/data/services/call_log_service.dart';
 import 'package:cybershield_ai/data/services/call_monitor_service.dart';
+import 'package:cybershield_ai/data/services/file_upload_service.dart';
 import 'package:cybershield_ai/data/services/health_service.dart';
 import 'package:cybershield_ai/data/services/permission_service.dart';
 import 'package:cybershield_ai/data/services/report_service.dart';
@@ -39,6 +40,11 @@ class _FakeCallDetectionService implements CallDetectionService {
       recommendedAction: 'warn_user',
       callSessionId: 'session-test-2',
     );
+  }
+
+  @override
+  Future<String> transcribeAudio(PickedTranscriptFile audioFile) async {
+    return 'fake transcript';
   }
 }
 
@@ -167,7 +173,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, '+1555000');
     await tester.enterText(find.byType(TextField).at(1), 'share your OTP now');
-    final analyzeChunkLabel = find.text('Analyze Transcript Chunk');
+    final analyzeChunkLabel = find.text('Analyze');
     await tester.scrollUntilVisible(
       analyzeChunkLabel,
       200,
@@ -177,5 +183,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Scam Risk Warning'), findsOneWidget);
+    expect(
+      find.text('Chunk Risk: 91.0% • Overall Risk: 93.0%'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Risk Level: high • SCAM'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Signals: bank impersonation'),
+      findsWidgets,
+    );
   });
 }

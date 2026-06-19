@@ -66,17 +66,15 @@ List<SingleChildWidget> buildAppProviders() {
     ),
     ChangeNotifierProvider<SettingsController>(
       create: (context) {
-        final controller = SettingsController(
+        return SettingsController(
           settingsService: Provider.of<SettingsService>(context, listen: false),
           auth: auth,
         );
-        Future.microtask(controller.load);
-        return controller;
       },
     ),
     ChangeNotifierProvider<SmsDetectionController>(
       create: (context) {
-        final controller = SmsDetectionController(
+        return SmsDetectionController(
           smsDetectionService: Provider.of<SmsDetectionService>(
             context,
             listen: false,
@@ -98,14 +96,11 @@ List<SingleChildWidget> buildAppProviders() {
           smsLogService: Provider.of<SmsLogService>(context, listen: false),
           auth: auth,
         );
-        Future.microtask(controller.checkBackendHealth);
-        Future.microtask(controller.loadHistory);
-        return controller;
       },
     ),
     ChangeNotifierProvider<CallMonitoringController>(
       create: (context) {
-        final controller = CallMonitoringController(
+        return CallMonitoringController(
           callDetectionService: Provider.of<CallDetectionService>(
             context,
             listen: false,
@@ -135,22 +130,17 @@ List<SingleChildWidget> buildAppProviders() {
           ),
           auth: auth,
         );
-        Future.microtask(controller.checkBackendHealth);
-        Future.microtask(controller.loadHistory);
-        return controller;
       },
     ),
     ChangeNotifierProvider<DashboardController>(
       create: (context) {
-        final controller = DashboardController(
+        return DashboardController(
           dashboardService: Provider.of<DashboardService>(
             context,
             listen: false,
           ),
           auth: auth,
         );
-        Future.microtask(controller.load);
-        return controller;
       },
     ),
   ];

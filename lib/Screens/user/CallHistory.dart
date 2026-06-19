@@ -1,7 +1,10 @@
+import 'package:cybershield_ai/core/network/api_exception.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
 import 'package:cybershield_ai/core/utils/history_date_utils.dart';
 import 'package:cybershield_ai/data/models/device_logs.dart';
 import 'package:cybershield_ai/data/models/scan_history_item.dart';
+import 'package:cybershield_ai/data/services/file_upload_service.dart';
+import 'package:cybershield_ai/data/services/transcript_file_service.dart';
 import 'package:cybershield_ai/features/calls/call_monitoring_controller.dart';
 import 'package:cybershield_ai/features/settings/settings_controller.dart';
 import 'package:flutter/material.dart';
@@ -25,6 +28,14 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
   bool _transcriptDialogOpen = false;
   String? _lastHandledError;
   CallMonitoringController? _boundController;
+  final FileUploadService _fileUploadService = LocalFileUploadService();
+  final TranscriptFileService _transcriptFileService = TranscriptFileService();
+  PickedTranscriptFile? _selectedAudioTranscriptFile;
+  String? _selectedAudioTranscriptName;
+  bool _isSelectingAudioFile = false;
+  bool _isTranscribingAudio = false;
+  bool _isLoadingTextTranscript = false;
+  bool _isAnalyzingTranscript = false;
 
   TextEditingController getController(String callId) {
     return _transcriptControllers.putIfAbsent(
@@ -239,52 +250,6 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
             ],
           ),
           actions: [
-            TextButton(
-              onPressed: () async {
-                final result = await Provider.of<CallMonitoringController>(
-                  context,
-                  listen: false,
-                ).endCallAction();
-                if (!mounted) return;
-                Navigator.of(dialogContext).pop();
-                Provider.of<CallMonitoringController>(
-                  context,
-                  listen: false,
-                ).dismissWarning();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(result.message),
-                    backgroundColor: result.success
-                        ? AppColors.safeGreen
-                        : AppColors.warningAmber,
-                  ),
-                );
-              },
-              child: const Text('End Call'),
-            ),
-            TextButton(
-              onPressed: () async {
-                final result = await Provider.of<CallMonitoringController>(
-                  context,
-                  listen: false,
-                ).blockNumberAction();
-                if (!mounted) return;
-                Navigator.of(dialogContext).pop();
-                Provider.of<CallMonitoringController>(
-                  context,
-                  listen: false,
-                ).dismissWarning();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(result.message),
-                    backgroundColor: result.success
-                        ? AppColors.safeGreen
-                        : AppColors.warningAmber,
-                  ),
-                );
-              },
-              child: const Text('Block Number'),
-            ),
             ElevatedButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
@@ -297,7 +262,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                 backgroundColor: AppColors.brandCyan,
                 foregroundColor: AppColors.brandNavy,
               ),
-              child: const Text('Continue Anyway'),
+              child: const Text('Continue'),
             ),
           ],
         ),
@@ -305,6 +270,220 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
         _warningDialogOpen = false;
       });
     });
+  }
+
+  Future<void> _uploadAudioTranscript() async {
+    if (_isSelectingAudioFile ||
+        _isTranscribingAudio ||
+        _isAnalyzingTranscript) {
+      return;
+    }
+
+    setState(() {
+      _isSelectingAudioFile = true;
+    });
+
+    try {
+      final selectedFile = await _fileUploadService.pickAudioFile();
+      if (!mounted) {
+        return;
+      }
+
+      if (selectedFile == null) {
+        return;
+      }
+
+      if (!selectedFile.hasReadableContent) {
+        _showUploadMessage('Invalid audio file. Could not read selected file.');
+        return;
+      }
+
+      setState(() {
+        _selectedAudioTranscriptFile = selectedFile;
+        _selectedAudioTranscriptName = selectedFile.name;
+      });
+
+      _showUploadMessage(
+        'Audio file selected. Tap Analyze to transcribe and analyze.',
+        backgroundColor: AppColors.safeGreen,
+      );
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      _showUploadMessage('Failed to select the audio file.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSelectingAudioFile = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _uploadTextTranscript() async {
+    final selectedFile = await _fileUploadService.pickTextFile();
+    if (selectedFile == null) {
+      return;
+    }
+
+    if (!selectedFile.hasReadableContent) {
+      _showUploadMessage('Could not read the selected text file.');
+      return;
+    }
+
+    setState(() {
+      _isLoadingTextTranscript = true;
+    });
+
+    try {
+      final transcript = await _transcriptFileService.readTextContent(
+        selectedFile,
+      );
+      if (!mounted) {
+        return;
+      }
+
+      if (transcript.isEmpty) {
+        _showUploadMessage('The selected text file is empty.');
+        return;
+      }
+
+      _setTranscriptInputText(transcript);
+      setState(() {
+        _selectedAudioTranscriptFile = null;
+        _selectedAudioTranscriptName = null;
+      });
+      _showUploadMessage(
+        'Text transcript loaded locally. Tap Analyze when ready.',
+        backgroundColor: AppColors.safeGreen,
+      );
+    } on ApiException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showUploadMessage('Text file read failed: ${error.message}');
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      _showUploadMessage('Text file read failed.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingTextTranscript = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _analyzeTranscript() async {
+    if (_isAnalyzingTranscript ||
+        _isTranscribingAudio ||
+        _isSelectingAudioFile ||
+        _isLoadingTextTranscript) {
+      return;
+    }
+
+    final callController = Provider.of<CallMonitoringController>(
+      context,
+      listen: false,
+    );
+
+    String transcript = _chunkController.text.trim();
+
+    if (transcript.isEmpty && _selectedAudioTranscriptFile != null) {
+      setState(() {
+        _isTranscribingAudio = true;
+      });
+
+      try {
+        transcript = await callController.transcribeAudio(
+          _selectedAudioTranscriptFile!,
+        );
+      } on ApiException catch (error) {
+        if (!mounted) {
+          return;
+        }
+        _showUploadMessage('Transcription failed: ${error.message}');
+        return;
+      } catch (_) {
+        if (!mounted) {
+          return;
+        }
+        _showUploadMessage('Transcription failed.');
+        return;
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isTranscribingAudio = false;
+          });
+        }
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      final normalizedTranscript = transcript.trim();
+      if (normalizedTranscript.isEmpty) {
+        _showUploadMessage('Transcription failed: no transcript text returned.');
+        return;
+      }
+
+      transcript = normalizedTranscript;
+      _setTranscriptInputText(transcript);
+      setState(() {
+        _selectedAudioTranscriptFile = null;
+        _selectedAudioTranscriptName = null;
+      });
+    }
+
+    if (transcript.trim().isEmpty) {
+      _showUploadMessage(
+        'Please enter transcript text, upload a text file, or upload an audio file first.',
+        backgroundColor: AppColors.warningAmber,
+      );
+      return;
+    }
+
+    setState(() {
+      _isAnalyzingTranscript = true;
+    });
+
+    try {
+      await callController.startSession(phoneNumber: _phoneController.text);
+      await callController.processManualChunk(transcript);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isAnalyzingTranscript = false;
+        });
+      }
+    }
+  }
+
+  void _setTranscriptInputText(String transcript) {
+    _chunkController
+      ..text = transcript
+      ..selection = TextSelection.collapsed(offset: transcript.length);
+  }
+
+  void _showUploadMessage(
+    String message, {
+    Color backgroundColor = AppColors.threatRed,
+  }) {
+    if (!mounted) {
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: backgroundColor,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Widget _buildHeader(int count) {
@@ -891,6 +1070,11 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
 
   Widget _buildTranscriptMonitorCard(CallMonitoringController controller) {
     final latest = controller.latestChunkResult;
+    final busy =
+        _isSelectingAudioFile ||
+        _isTranscribingAudio ||
+        _isLoadingTextTranscript ||
+        _isAnalyzingTranscript;
 
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -930,7 +1114,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Foreground microphone speech recognition can be used while the app is open. Direct carrier call audio capture is restricted by Android policy on many devices.',
+            'Add transcript text manually or upload a local audio/text file to analyze with the same fraud backend flow.',
             style: TextStyle(color: AppColors.mutedSteel, fontSize: 11),
           ),
           const SizedBox(height: 10),
@@ -951,7 +1135,8 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
             minLines: 5,
             maxLines: 8,
             decoration: InputDecoration(
-              hintText: 'Enter transcript chunk and send to backend',
+              hintText:
+                  'Enter transcript text (or load from file), then analyze',
               filled: true,
               fillColor: Colors.white,
               border: OutlineInputBorder(
@@ -959,83 +1144,120 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.trustWhite.withOpacity(0.06),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.mutedSteel.withOpacity(0.22)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Upload Transcript Input',
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Files are used temporarily for transcript extraction and are not stored in Firebase or the fraud backend.',
+                  style: TextStyle(color: AppColors.mutedSteel, fontSize: 11),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: busy ? null : _uploadAudioTranscript,
+                    icon: _isSelectingAudioFile
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.brandCyan,
+                            ),
+                          )
+                        : const Icon(Icons.audio_file_outlined),
+                    label: Text(
+                      _isSelectingAudioFile ? 'Selecting Audio...' : 'Upload Audio',
+                    ),
+                  ),
+                ),
+                if (_selectedAudioTranscriptName != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Selected audio: $_selectedAudioTranscriptName',
+                    style: TextStyle(color: AppColors.brandCyan, fontSize: 11),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: busy ? null : _uploadTextTranscript,
+                    icon: _isLoadingTextTranscript
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.brandCyan,
+                            ),
+                          )
+                        : const Icon(Icons.description_outlined),
+                    label: Text(
+                      _isLoadingTextTranscript
+                          ? 'Reading Text File...'
+                          : 'Upload Text File',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: () async {
-                await Provider.of<CallMonitoringController>(
-                  context,
-                  listen: false,
-                ).startSession(phoneNumber: _phoneController.text);
-                await Provider.of<CallMonitoringController>(
-                  context,
-                  listen: false,
-                ).processManualChunk(_chunkController.text);
-                if (!mounted) return;
-                _chunkController.clear();
-              },
-              icon: const Icon(Icons.send),
-              label: const Text('Analyze Transcript Chunk'),
+              onPressed: busy ? null : _analyzeTranscript,
+              icon: _isTranscribingAudio || _isAnalyzingTranscript
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.brandNavy,
+                      ),
+                    )
+                  : const Icon(Icons.send),
+              label: Text(
+                _isTranscribingAudio
+                    ? 'Transcribing Audio...'
+                    : _isAnalyzingTranscript
+                    ? 'Analyzing Transcript...'
+                    : 'Analyze',
+              ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.brandCyan,
                 foregroundColor: AppColors.brandNavy,
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                await Provider.of<CallMonitoringController>(
-                  context,
-                  listen: false,
-                ).startSession(phoneNumber: _phoneController.text);
-                await Provider.of<CallMonitoringController>(
-                  context,
-                  listen: false,
-                ).startLiveSpeechStream();
-              },
-              icon: const Icon(Icons.mic),
-              label: const Text('Start Live Microphone Mode'),
+          if (_isTranscribingAudio || _isAnalyzingTranscript) ...[
+            const SizedBox(height: 6),
+            Text(
+              _isTranscribingAudio
+                  ? 'Transcribing audio through fraud backend...'
+                  : 'Analyzing transcript through fraud backend...',
+              style: TextStyle(color: AppColors.mutedSteel, fontSize: 11),
             ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                await Provider.of<CallMonitoringController>(
-                  context,
-                  listen: false,
-                ).stopSession();
-              },
-              icon: const Icon(Icons.stop_circle_outlined),
-              label: const Text('Stop Monitoring Session'),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Icon(
-                controller.canEndCall
-                    ? Icons.check_circle_outline
-                    : Icons.info_outline,
-                size: 14,
-                color: AppColors.mutedSteel,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  controller.canEndCall || controller.canBlockNumber
-                      ? 'Native call actions available on this platform build.'
-                      : 'Native end/block call actions are currently unavailable on this platform build.',
-                  style: TextStyle(color: AppColors.mutedSteel, fontSize: 11),
-                ),
-              ),
-            ],
-          ),
+          ],
           const SizedBox(height: 6),
           Text(
             controller.isCallStateMonitoring
@@ -1047,6 +1269,11 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
             const SizedBox(height: 10),
             Text(
               'Chunk Risk: ${latest.chunkRiskPercent.toStringAsFixed(1)}% • Overall Risk: ${latest.probabilityPercent.toStringAsFixed(1)}%',
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 12),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Risk Level: ${latest.riskLevel} • ${_displayLiveResultLabel(latest.label, latest.warning)}',
               style: TextStyle(color: AppColors.textPrimary, fontSize: 12),
             ),
             const SizedBox(height: 4),
@@ -1064,7 +1291,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
           ],
           const SizedBox(height: 6),
           Text(
-            'Fallback flows: post-call transcript input, manual transcript chunks, or foreground microphone monitoring while app is open.',
+            'Fallback flows: post-call transcript input, manual transcript entry, and local audio/text uploads.',
             style: TextStyle(color: AppColors.mutedSteel, fontSize: 11),
           ),
         ],

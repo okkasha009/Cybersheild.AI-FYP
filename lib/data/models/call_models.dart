@@ -46,39 +46,75 @@ class CallChunkPredictResponse {
   double get chunkRiskPercent => _toPercent(chunkRisk);
 
   factory CallChunkPredictResponse.fromJson(Map<String, dynamic> json) {
+    final payload = _resolveCallPayload(json);
+
     final parsedLabel =
-        _asString(json['label']) ??
-        _asString(json['prediction']) ??
-        _asString(json['classification']) ??
+        _asString(payload['label']) ??
+        _asString(payload['prediction']) ??
+        _asString(payload['classification']) ??
         '';
     final parsedRiskLevel =
-        _asString(json['riskLevel']) ?? _asString(json['risk_level']) ?? 'unknown';
+        _asString(payload['riskLevel']) ??
+        _asString(payload['risk_level']) ??
+        'unknown';
+
+    final hasProbabilityValue = _hasValueForAnyKey(payload, <String>[
+      'probability',
+      'overallRisk',
+      'overall_risk',
+      'confidence',
+    ]);
+    final hasChunkRiskValue = _hasValueForAnyKey(payload, <String>[
+      'chunkRisk',
+      'chunk_risk',
+      'chunkRiskScore',
+      'chunk_risk_score',
+    ]);
 
     final parsedProbability = _normalizeProbability(
       _asDouble(
-        json['probability'] ?? json['overallRisk'] ?? json['overall_risk'],
+        payload['probability'] ??
+            payload['overallRisk'] ??
+            payload['overall_risk'] ??
+            payload['confidence'],
       ),
     );
-    final parsedChunkRisk = _normalizeProbability(
-      _asDouble(json['chunkRisk'] ?? json['chunk_risk']),
+    final parsedChunkRiskRaw = _normalizeProbability(
+      _asDouble(
+        payload['chunkRisk'] ??
+            payload['chunk_risk'] ??
+            payload['chunkRiskScore'] ??
+            payload['chunk_risk_score'],
+      ),
     );
+    final parsedChunkRisk = hasChunkRiskValue
+        ? parsedChunkRiskRaw
+        : parsedProbability;
+
+    final resolvedOverallRisk = hasProbabilityValue
+        ? parsedProbability
+        : parsedChunkRisk;
 
     final parsedWarning =
-        _asBool(json['warning']) ?? _deriveWarning(parsedLabel, parsedRiskLevel);
+        _asBool(payload['warning']) ?? _deriveWarning(parsedLabel, parsedRiskLevel);
 
     return CallChunkPredictResponse(
       label: parsedLabel,
       chunkRisk: parsedChunkRisk,
-      overallRisk: parsedProbability,
+      overallRisk: resolvedOverallRisk,
       riskLevel: parsedRiskLevel,
       warning: parsedWarning,
-      signals: _asStringList(json['flags'] ?? json['signals']),
+      signals: _asStringList(payload['flags'] ?? payload['signals']),
       recommendedAction:
-          _asString(json['recommendedAction'] ?? json['recommended_action']) ??
+          _asString(
+            payload['recommendedAction'] ?? payload['recommended_action'],
+          ) ??
           '',
       callSessionId:
           _asString(
-            json['callSessionId'] ?? json['call_session_id'] ?? json['call_id'],
+            payload['callSessionId'] ??
+                payload['call_session_id'] ??
+                payload['call_id'],
           ) ??
           '',
     );
@@ -104,11 +140,86 @@ class CallChunkPredictResponse {
   }
 }
 
+Map<String, dynamic> _resolveCallPayload(Map<String, dynamic> json) {
+  if (_looksLikeCallResultPayload(json)) {
+    return json;
+  }
+
+  const nestedKeys = <String>[
+    'data',
+    'result',
+    'prediction',
+    'analysis',
+    'payload',
+    'response',
+  ];
+
+  for (final key in nestedKeys) {
+    final nested = json[key];
+    if (nested is Map<String, dynamic> && _looksLikeCallResultPayload(nested)) {
+      return nested;
+    }
+  }
+
+  return json;
+}
+
+bool _looksLikeCallResultPayload(Map<String, dynamic> json) {
+  return _hasValueForAnyKey(json, <String>[
+    'label',
+    'probability',
+    'overallRisk',
+    'overall_risk',
+    'chunkRisk',
+    'chunk_risk',
+    'riskLevel',
+    'risk_level',
+    'flags',
+    'signals',
+    'recommendedAction',
+    'recommended_action',
+    'callSessionId',
+    'call_session_id',
+  ]);
+}
+
+bool _hasValueForAnyKey(Map<String, dynamic> json, List<String> keys) {
+  for (final key in keys) {
+    if (!json.containsKey(key)) {
+      continue;
+    }
+    final value = json[key];
+    if (value == null) {
+      continue;
+    }
+    if (value is String && value.trim().isEmpty) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 double _asDouble(dynamic input) {
   if (input is num) {
     return input.toDouble();
   }
-  return double.tryParse(input?.toString() ?? '') ?? 0.0;
+
+  if (input is Map<String, dynamic>) {
+    final nestedValue =
+        input['value'] ?? input['score'] ?? input['probability'] ?? input['confidence'];
+    if (nestedValue != null) {
+      return _asDouble(nestedValue);
+    }
+  }
+
+  final raw = input?.toString() ?? '';
+  if (raw.trim().isEmpty) {
+    return 0.0;
+  }
+
+  final sanitized = raw.replaceAll('%', '').trim();
+  return double.tryParse(sanitized) ?? 0.0;
 }
 
 String? _asString(dynamic input) {

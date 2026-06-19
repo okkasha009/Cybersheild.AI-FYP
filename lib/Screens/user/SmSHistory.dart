@@ -98,15 +98,15 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                     SliverToBoxAdapter(
                       child: _buildSmsPermissionCard(smsController),
                     ),
+                    SliverToBoxAdapter(
+                      child: _buildManualCheckCard(smsController),
+                    ),
                     if (smsController.hasSmsPermission)
                       SliverToBoxAdapter(
                         child: _buildSectionTitle('Device SMS Inbox'),
                       ),
                     if (smsController.hasSmsPermission)
                       _buildDeviceSmsSliver(smsController),
-                    SliverToBoxAdapter(
-                      child: _buildManualCheckCard(smsController),
-                    ),
                     if (smsController.latestResult != null)
                       SliverToBoxAdapter(
                         child: _buildLatestResultCard(smsController),
@@ -647,6 +647,11 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
   }
 
   Widget _buildManualCheckCard(SmsDetectionController smsController) {
+    final manualResult = smsController.latestManualResult;
+    final isManualScam = manualResult != null &&
+        (manualResult.label.toLowerCase() == 'spam' ||
+            manualResult.riskLevel.toLowerCase() == 'high');
+
     return Container(
       margin: const EdgeInsets.all(20),
       padding: const EdgeInsets.all(20),
@@ -680,7 +685,7 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
               ),
               const SizedBox(width: 10),
               Text(
-                'Manual SMS Check',
+                'Type Your Own SMS',
                 style: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 15,
@@ -688,6 +693,11 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Enter any message manually and analyze it instantly.',
+            style: TextStyle(color: AppColors.mutedSteel, fontSize: 12),
           ),
           const SizedBox(height: 14),
           TextFormField(
@@ -700,7 +710,7 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
               fontWeight: FontWeight.w500,
             ),
             decoration: InputDecoration(
-              hintText: 'Paste SMS text here to check for scams...',
+              hintText: 'Type or paste SMS text here to analyze...',
               hintStyle: TextStyle(
                 color: AppColors.mutedSteel.withOpacity(0.6),
                 fontSize: 13,
@@ -764,7 +774,7 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                         Icon(Icons.security, size: 20),
                         const SizedBox(width: 8),
                         Text(
-                          'Check SMS',
+                          'Analyze SMS',
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
@@ -775,6 +785,70 @@ class _SMSHistoryScreenState extends State<SMSHistoryScreen> {
                     ),
             ),
           ),
+          if (manualResult != null) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isManualScam
+                    ? AppColors.threatRed.withOpacity(0.14)
+                    : AppColors.safeGreen.withOpacity(0.14),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isManualScam
+                      ? AppColors.threatRed.withOpacity(0.35)
+                      : AppColors.safeGreen.withOpacity(0.35),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Manual Analysis Result',
+                    style: TextStyle(
+                      color: AppColors.trustWhite,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Label: ${manualResult.label.toUpperCase()}',
+                    style: TextStyle(
+                      color: AppColors.trustWhite,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Probability: ${manualResult.probabilityPercent.toStringAsFixed(1)}%',
+                    style: TextStyle(color: AppColors.trustWhite, fontSize: 12),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Risk Level: ${manualResult.riskLevel}',
+                    style: TextStyle(color: AppColors.trustWhite, fontSize: 12),
+                  ),
+                  if (manualResult.reasonFlags.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Flags: ${manualResult.reasonFlags.join(', ')}',
+                      style: TextStyle(color: AppColors.trustWhite, fontSize: 12),
+                    ),
+                  ],
+                  if (manualResult.recommendedAction.trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Recommended Action: ${manualResult.recommendedAction}',
+                      style: TextStyle(color: AppColors.trustWhite, fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

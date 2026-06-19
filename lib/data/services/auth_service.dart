@@ -206,6 +206,47 @@ class AuthService {
     return !(hasFullName && hasEmail && hasPhone && hasRole);
   }
 
+  bool requiresEmailVerification(User user) {
+    final hasEmail = _hasValue(user.email);
+    final hasPasswordProvider = user.providerData.any(
+      (provider) => provider.providerId == EmailAuthProvider.PROVIDER_ID,
+    );
+
+    return hasEmail && hasPasswordProvider && !user.emailVerified;
+  }
+
+  Future<void> sendVerificationEmail(User user) async {
+    if (!_hasValue(user.email)) {
+      throw const AuthServiceException(
+        message: 'This account does not have a valid email address.',
+      );
+    }
+
+    if (!requiresEmailVerification(user)) {
+      return;
+    }
+
+    try {
+      await user.sendEmailVerification();
+    } on FirebaseAuthException catch (e) {
+      throw AuthServiceException(message: _firebaseAuthErrorMessage(e));
+    } catch (_) {
+      throw const AuthServiceException(
+        message: 'Could not send verification email. Please try again.',
+      );
+    }
+  }
+
+  Future<User?> reloadCurrentUser() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      return null;
+    }
+
+    await user.reload();
+    return _auth.currentUser;
+  }
+
   bool _hasValue(dynamic value) {
     return value != null && value.toString().trim().isNotEmpty;
   }

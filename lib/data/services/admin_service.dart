@@ -19,6 +19,7 @@ class AdminScanRecord {
     required this.id,
     required this.type,
     required this.userId,
+    required this.userName,
     required this.userEmail,
     required this.label,
     required this.probability,
@@ -31,6 +32,7 @@ class AdminScanRecord {
   final String id;
   final AdminScanType type;
   final String userId;
+  final String userName;
   final String userEmail;
   final String label;
   final double probability;
@@ -142,23 +144,27 @@ class AdminService {
       for (final user in users)
         user.userId: user.email,
     };
+    final nameByUserId = <String, String>{
+      for (final user in users)
+        user.userId: user.displayName,
+    };
 
     final smsSnapshot = await _firestore.collectionGroup('sms_scans').get();
     final callSnapshot = await _firestore.collectionGroup('call_scans').get();
     final imageSnapshot = await _firestore.collectionGroup('image_scans').get();
 
     final smsScans = smsSnapshot.docs
-        .map((doc) => _mapSmsScan(doc, emailByUserId))
+        .map((doc) => _mapSmsScan(doc, emailByUserId, nameByUserId))
         .toList(growable: false)
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
     final callScans = callSnapshot.docs
-        .map((doc) => _mapCallScan(doc, emailByUserId))
+        .map((doc) => _mapCallScan(doc, emailByUserId, nameByUserId))
         .toList(growable: false)
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
     final imageScans = imageSnapshot.docs
-        .map((doc) => _mapImageScan(doc, emailByUserId))
+        .map((doc) => _mapImageScan(doc, emailByUserId, nameByUserId))
         .toList(growable: false)
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
@@ -182,6 +188,7 @@ class AdminService {
   AdminScanRecord _mapSmsScan(
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
     Map<String, String> emailByUserId,
+    Map<String, String> nameByUserId,
   ) {
     final data = doc.data();
     final userId = _extractUserId(doc.reference);
@@ -189,6 +196,7 @@ class AdminService {
       id: doc.id,
       type: AdminScanType.sms,
       userId: userId,
+      userName: nameByUserId[userId] ?? '',
       userEmail: emailByUserId[userId] ?? '',
       label: (data['label'] ?? '').toString(),
       probability: _asDouble(data['probability'] ?? data['probability_or_score']),
@@ -209,6 +217,7 @@ class AdminService {
   AdminScanRecord _mapCallScan(
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
     Map<String, String> emailByUserId,
+    Map<String, String> nameByUserId,
   ) {
     final data = doc.data();
     final details = _asMap(data['details']);
@@ -223,6 +232,7 @@ class AdminService {
       id: doc.id,
       type: AdminScanType.calls,
       userId: userId,
+      userName: nameByUserId[userId] ?? '',
       userEmail: emailByUserId[userId] ?? '',
       label: (data['label'] ?? '').toString(),
       probability: _asDouble(data['probability'] ?? data['probability_or_score']),
@@ -237,6 +247,7 @@ class AdminService {
   AdminScanRecord _mapImageScan(
     QueryDocumentSnapshot<Map<String, dynamic>> doc,
     Map<String, String> emailByUserId,
+    Map<String, String> nameByUserId,
   ) {
     final data = doc.data();
     final userId = _extractUserId(doc.reference);
@@ -244,6 +255,7 @@ class AdminService {
       id: doc.id,
       type: AdminScanType.images,
       userId: userId,
+      userName: nameByUserId[userId] ?? '',
       userEmail: emailByUserId[userId] ?? '',
       label: (data['label'] ?? '').toString(),
       probability: _asDouble(data['probability'] ?? data['probability_or_score']),

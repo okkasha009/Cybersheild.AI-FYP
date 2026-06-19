@@ -25,14 +25,9 @@ class AndroidSmsLogService implements SmsLogService {
       return const <DeviceSmsLog>[];
     }
 
+    // Do not pass explicit columns here; some telephony plugin versions
+    // emit per-column logs on every query, which creates noisy startup output.
     final raw = await _telephony.getInboxSms(
-      columns: <SmsColumn>[
-        SmsColumn.ID,
-        SmsColumn.ADDRESS,
-        SmsColumn.BODY,
-        SmsColumn.DATE,
-        SmsColumn.DATE_SENT,
-      ],
       sortOrder: <OrderBy>[OrderBy(SmsColumn.DATE, sort: Sort.DESC)],
     );
 

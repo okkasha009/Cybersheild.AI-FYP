@@ -69,6 +69,23 @@ class SupportChatService {
     });
   }
 
+  Stream<List<SupportThreadModel>> watchUnreadAdminThreads() {
+    return watchAdminThreads().map((threads) {
+      return threads
+          .where((thread) => thread.unreadCountForAdmin > 0)
+          .toList(growable: false);
+    });
+  }
+
+  Stream<int> watchUnreadAdminNotificationCount() {
+    return watchUnreadAdminThreads().map((threads) {
+      return threads.fold<int>(
+        0,
+        (totalUnread, thread) => totalUnread + thread.unreadCountForAdmin,
+      );
+    });
+  }
+
   Stream<SupportThreadModel?> watchThread(String threadId) {
     return _threadsRef.doc(threadId).snapshots().map((doc) {
       if (!doc.exists) {

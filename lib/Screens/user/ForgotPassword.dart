@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -454,7 +455,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                         const SizedBox(width: 10),
                                         Expanded(
                                           child: Text(
-                                            'After verification, a temporary password reset link will be sent to your registered email or phone number. Please check your spam folder if you don\'t see it.',
+                                            'A secure password reset link will be sent to your registered email. Please check your spam folder if you do not see it.',
                                             style: TextStyle(
                                               color: AppColors.trustWhite,
                                               fontSize: 12,
@@ -605,19 +606,52 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   void _handleSendResetLink() async {
     if (_formKey.currentState!.validate()) {
+      FocusScope.of(context).unfocus();
       setState(() {
         _isLoading = true;
       });
 
-      // Simulate API call
-      await Future.delayed(const Duration(seconds: 2));
+      try {
+        await FirebaseAuth.instance.sendPasswordResetEmail(
+          email: _emailController.text.trim(),
+        );
 
-      setState(() {
-        _isLoading = false;
-        _emailSent = true;
-      });
+        if (!mounted) {
+          return;
+        }
 
-      // TODO: Implement actual password reset logic
+        setState(() {
+          _emailSent = true;
+        });
+      } on FirebaseAuthException catch (e) {
+        if (!mounted) {
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message ?? 'Could not send reset link.'),
+            backgroundColor: AppColors.threatRed,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } catch (_) {
+        if (!mounted) {
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not send reset link. Please try again.'),
+            backgroundColor: AppColors.threatRed,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+          });
+        }
+      }
     }
   }
 }

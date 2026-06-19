@@ -16,16 +16,25 @@ class SettingsController extends ChangeNotifier {
   DetectionSettings _settings = DetectionSettings.defaults();
   bool _isLoading = false;
   bool _isDisposed = false;
+  bool _hasLoaded = false;
   String? _errorMessage;
 
   DetectionSettings get settings => _settings;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
-  Future<void> load() async {
+  Future<void> load({bool force = false}) async {
+    if (_isLoading) {
+      return;
+    }
+    if (!force && _hasLoaded) {
+      return;
+    }
+
     final uid = _auth.currentUser?.uid;
     if (uid == null) {
       _settings = DetectionSettings.defaults();
+      _hasLoaded = true;
       _safeNotifyListeners();
       return;
     }
@@ -43,6 +52,7 @@ class SettingsController extends ChangeNotifier {
       }
     } finally {
       _isLoading = false;
+      _hasLoaded = true;
       _safeNotifyListeners();
     }
   }

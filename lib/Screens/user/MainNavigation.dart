@@ -15,19 +15,43 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _currentIndex = 0;
 
-  final List<Widget> _screens = [
-    const DashboardScreen(),
-    const CallHistoryScreen(),
-    const SMSHistoryScreen(),
-    const ImageDetectionScreen(),
-  ];
+  final Map<int, Widget> _screenCache = <int, Widget>{
+    0: const DashboardScreen(),
+  };
+
+  Widget _createScreen(int index) {
+    switch (index) {
+      case 0:
+        return const DashboardScreen();
+      case 1:
+        return const CallHistoryScreen();
+      case 2:
+        return const SMSHistoryScreen();
+      case 3:
+        return const ImageDetectionScreen();
+      default:
+        return const DashboardScreen();
+    }
+  }
+
+  void _ensureScreenLoaded(int index) {
+    _screenCache.putIfAbsent(index, () => _createScreen(index));
+  }
 
   @override
   Widget build(BuildContext context) {
+    _ensureScreenLoaded(_currentIndex);
     final isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
 
     return Scaffold(
-      body: IndexedStack(index: _currentIndex, children: _screens),
+      body: IndexedStack(
+        index: _currentIndex,
+        children: List<Widget>.generate(
+          4,
+          (index) => _screenCache[index] ?? const SizedBox.shrink(),
+          growable: false,
+        ),
+      ),
       bottomNavigationBar: isKeyboardOpen
           ? null
           : Container(
@@ -106,6 +130,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         onTap: () {
           setState(() {
             _currentIndex = index;
+            _ensureScreenLoaded(index);
           });
         },
         borderRadius: BorderRadius.circular(12),

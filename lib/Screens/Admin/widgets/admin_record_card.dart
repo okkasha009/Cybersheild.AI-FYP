@@ -50,6 +50,11 @@ class AdminRecordCard extends StatelessWidget {
           _metadataLine('User ID', record.userId),
           const SizedBox(height: 4),
           _metadataLine(
+            'User Name',
+            record.userName.isEmpty ? '-' : record.userName,
+          ),
+          const SizedBox(height: 4),
+          _metadataLine(
             'Email',
             record.userEmail.isEmpty ? '-' : record.userEmail,
           ),

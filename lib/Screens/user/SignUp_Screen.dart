@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cybershield_ai/Screens/user/AdditionalInfo_Screen.dart';
+import 'package:cybershield_ai/Screens/user/Login_Screen.dart';
 import 'package:cybershield_ai/data/services/auth_service.dart';
+import 'package:cybershield_ai/core/utils/auth_validators.dart';
 import 'package:cybershield_ai/Screens/user/MainNavigation.dart';
 import 'package:provider/provider.dart';
 
@@ -61,9 +63,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
       color = AppColors.warningAmber;
       text = 'Fair';
     } else {
-      // Check for complexity
       bool hasUppercase = password.contains(RegExp(r'[A-Z]'));
-      bool hasLowercase = password.contains(RegExp(r'[a-z]'));
       bool hasDigits = password.contains(RegExp(r'[0-9]'));
       bool hasSpecialCharacters = password.contains(
         RegExp(r'[!@#$%^&*(),.?":{}|<>]'),
@@ -71,22 +71,21 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
       int complexityCount = 0;
       if (hasUppercase) complexityCount++;
-      if (hasLowercase) complexityCount++;
       if (hasDigits) complexityCount++;
       if (hasSpecialCharacters) complexityCount++;
 
-      if (complexityCount >= 3 && password.length >= 10) {
+      if (complexityCount == 3 && password.length >= 10) {
         strength = 1.0;
         color = AppColors.safeGreen;
         text = 'Strong';
-      } else if (complexityCount >= 2) {
+      } else if (complexityCount == 3) {
         strength = 0.75;
         color = AppColors.warningAmber;
         text = 'Good';
       } else {
-        strength = 0.5;
-        color = AppColors.warningAmber;
-        text = 'Fair';
+        strength = 0.35;
+        color = AppColors.threatRed;
+        text = 'Weak';
       }
     }
 
@@ -253,13 +252,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                 },
                               ),
                               validator: (value) {
-                                if (value == null || value.isEmpty) {
-                                  return 'Please enter a password';
-                                }
-                                if (value.length < 8) {
-                                  return 'Password must be at least 8 characters';
-                                }
-                                return null;
+                                return AuthValidators.validateStrongPassword(
+                                  value,
+                                );
                               },
                             ),
                             const SizedBox(height: 12),
@@ -301,7 +296,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'Use 8+ characters with uppercase, lowercase, numbers & symbols',
+                                    'Use at least 6 characters with an uppercase letter, a number, and a special character',
                                     style: TextStyle(
                                       color: AppColors.mutedSteel.withOpacity(
                                         0.7,
@@ -654,6 +649,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     });
 
     try {
+      final authService = Provider.of<AuthService>(context, listen: false);
       final email = _emailController.text.trim();
       final password = _passwordController.text;
       final fullName = _fullNameController.text.trim();
@@ -663,16 +659,47 @@ class _SignUpScreenState extends State<SignUpScreen> {
         password: password,
       );
 
-      if (cred.user != null) {
-        await cred.user!.updateDisplayName(fullName);
+      final createdUser = cred.user;
+      if (createdUser != null) {
+        await createdUser.updateDisplayName(fullName);
       }
 
-      // Send email verification if possible
-      if (cred.user != null && !cred.user!.emailVerified) {
-        await cred.user!.sendEmailVerification();
+      final reloadedUser = await authService.reloadCurrentUser() ?? createdUser;
+
+      if (reloadedUser != null && authService.requiresEmailVerification(reloadedUser)) {
+        await authService.sendVerificationEmail(reloadedUser);
+
+        if (!mounted) {
+          return;
+        }
+
+        await _showEmailVerificationDialog(
+          authService: authService,
+          user: reloadedUser,
+        );
+
+        await FirebaseAuth.instance.signOut();
+
+        if (!mounted) {
+          return;
+        }
+
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(
+            builder: (_) => LoginScreen(
+              initialEmail: email,
+              showEmailVerificationReminder: true,
+            ),
+          ),
+          (route) => false,
+        );
+        return;
       }
 
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -696,6 +723,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
             email: email,
             uid: cred.user?.uid,
           ),
+        ),
+      );
+    } on AuthServiceException catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
         ),
       );
     } on FirebaseAuthException catch (e) {
@@ -724,6 +760,90 @@ class _SignUpScreenState extends State<SignUpScreen> {
         });
       }
     }
+  }
+
+  Future<void> _showEmailVerificationDialog({
+    required AuthService authService,
+    required User user,
+  }) async {
+    final email = (user.email ?? '').trim();
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.brandNavy,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: AppColors.brandCyan.withOpacity(0.35),
+              width: 1.2,
+            ),
+          ),
+          title: const Text(
+            'Verify your email',
+            style: TextStyle(
+              color: AppColors.trustWhite,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          content: Text(
+            email.isEmpty
+                ? 'Please verify your email before logging in.'
+                : 'We sent a verification link to $email. Please verify your email before logging in.',
+            style: TextStyle(
+              color: AppColors.trustWhite.withOpacity(0.9),
+              height: 1.4,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                try {
+                  await authService.sendVerificationEmail(user);
+                  if (!mounted) {
+                    return;
+                  }
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text(
+                        'Verification email sent. Please check your inbox.',
+                      ),
+                      backgroundColor: AppColors.safeGreen,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                } on AuthServiceException catch (e) {
+                  if (!mounted) {
+                    return;
+                  }
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(e.message),
+                      backgroundColor: AppColors.threatRed,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+              child: const Text(
+                'Resend email',
+                style: TextStyle(color: AppColors.brandCyan),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandCyan,
+                foregroundColor: AppColors.brandNavy,
+              ),
+              child: const Text('Continue'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _handleGoogleSignUp() async {
@@ -797,7 +917,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   void _handleLogin() {
-    // TODO: Navigate to login screen
     Navigator.pop(context);
   }
 }

@@ -85,9 +85,13 @@ class ScanHistoryService {
     String userId, {
     int recentLimit = 8,
   }) async {
-    final sms = await fetchSmsScans(userId, limit: 300);
-    final calls = await fetchCallScans(userId, limit: 300);
-    final images = await fetchImageScans(userId, limit: 300);
+    final smsFuture = fetchSmsScans(userId, limit: 300);
+    final callsFuture = fetchCallScans(userId, limit: 300);
+    final imagesFuture = fetchImageScans(userId, limit: 300);
+
+    final sms = await smsFuture;
+    final calls = await callsFuture;
+    final images = await imagesFuture;
 
     final all = <ScanHistoryItem>[
       ...sms.map((e) => e.toHistoryItem()),
@@ -203,9 +207,13 @@ class ScanHistoryService {
       return images.map((e) => e.toHistoryItem()).toList(growable: false);
     }
 
-    final sms = await fetchSmsScans(userId, limit: limit);
-    final calls = await fetchCallScans(userId, limit: limit);
-    final images = await fetchImageScans(userId, limit: limit);
+    final smsFuture = fetchSmsScans(userId, limit: limit);
+    final callsFuture = fetchCallScans(userId, limit: limit);
+    final imagesFuture = fetchImageScans(userId, limit: limit);
+
+    final sms = await smsFuture;
+    final calls = await callsFuture;
+    final images = await imagesFuture;
 
     final merged = <ScanHistoryItem>[
       ...sms.map((e) => e.toHistoryItem()),

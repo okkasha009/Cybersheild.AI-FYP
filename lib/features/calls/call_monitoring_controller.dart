@@ -10,6 +10,7 @@ import 'package:cybershield_ai/data/services/call_action_service.dart';
 import 'package:cybershield_ai/data/services/call_detection_service.dart';
 import 'package:cybershield_ai/data/services/call_log_service.dart';
 import 'package:cybershield_ai/data/services/call_monitor_service.dart';
+import 'package:cybershield_ai/data/services/file_upload_service.dart';
 import 'package:cybershield_ai/data/services/health_service.dart';
 import 'package:cybershield_ai/data/services/permission_service.dart';
 import 'package:cybershield_ai/data/services/report_service.dart';
@@ -62,6 +63,8 @@ class CallMonitoringController extends ChangeNotifier {
   bool _isCallStateMonitoring = false;
   bool _hasRequestedCallPermission = false;
   bool _isBackendHealthy = true;
+  bool _isCheckingBackendHealth = false;
+  bool _isEnsuringCallPermission = false;
   bool _isDisposed = false;
   String? _errorMessage;
 
@@ -115,6 +118,10 @@ class CallMonitoringController extends ChangeNotifier {
   }
 
   Future<void> loadHistory() async {
+    if (_isLoadingHistory) {
+      return;
+    }
+
     final uid = _auth.currentUser?.uid;
     if (uid == null) {
       _history = <ScanHistoryItem>[];
@@ -144,62 +151,78 @@ class CallMonitoringController extends ChangeNotifier {
   }
 
   Future<void> checkBackendHealth() async {
+    if (_isCheckingBackendHealth) {
+      return;
+    }
+
+    _isCheckingBackendHealth = true;
     try {
       _isBackendHealthy = await _healthService.checkHealth();
     } catch (_) {
       _isBackendHealthy = false;
+    } finally {
+      _isCheckingBackendHealth = false;
+      _safeNotifyListeners();
     }
-    _safeNotifyListeners();
   }
 
   Future<void> ensureCallPermissionsAndLoad({bool forceRequest = false}) async {
-    if (!_permissionService.isAndroid || !_callLogService.isSupported) {
-      _hasCallLogPermission = false;
-      _phonePermissionDeniedForever = false;
-      _deviceCallLogs = <DeviceCallLogEntry>[];
-      _safeNotifyListeners();
+    if (_isEnsuringCallPermission) {
       return;
     }
 
-    final status = await _permissionService.getCallLogPermissionStatus();
-    if (status == AppPermissionStatus.granted) {
-      _hasCallLogPermission = true;
-      _phonePermissionDeniedForever = false;
-      await _syncPhoneAndMicPermissions();
-      if (_deviceCallLogs.isEmpty) {
-        await loadDeviceCallLogs();
+    _isEnsuringCallPermission = true;
+    try {
+      if (!_permissionService.isAndroid || !_callLogService.isSupported) {
+        _hasCallLogPermission = false;
+        _phonePermissionDeniedForever = false;
+        _deviceCallLogs = <DeviceCallLogEntry>[];
+        _safeNotifyListeners();
+        return;
       }
-      await _startCallStateMonitoring();
-      _safeNotifyListeners();
-      return;
-    }
 
-    if (!forceRequest && _hasRequestedCallPermission) {
-      _hasCallLogPermission = false;
+      final status = await _permissionService.getCallLogPermissionStatus();
+      if (status == AppPermissionStatus.granted) {
+        _hasCallLogPermission = true;
+        _phonePermissionDeniedForever = false;
+        await _syncPhoneAndMicPermissions();
+        if (_deviceCallLogs.isEmpty) {
+          await loadDeviceCallLogs();
+        }
+        await _startCallStateMonitoring();
+        _safeNotifyListeners();
+        return;
+      }
+
+      if (!forceRequest && _hasRequestedCallPermission) {
+        _hasCallLogPermission = false;
+        _phonePermissionDeniedForever =
+            status == AppPermissionStatus.permanentlyDenied;
+        _safeNotifyListeners();
+        return;
+      }
+
+      _hasRequestedCallPermission = true;
+      final requested = await _permissionService.requestCallLogPermission();
+      _hasCallLogPermission = requested == AppPermissionStatus.granted;
       _phonePermissionDeniedForever =
-          status == AppPermissionStatus.permanentlyDenied;
+          requested == AppPermissionStatus.permanentlyDenied;
+
+      await _syncPhoneAndMicPermissions();
+
+      if (_hasCallLogPermission) {
+        await loadDeviceCallLogs();
+        await _startCallStateMonitoring();
+        return;
+      }
+
+      _errorMessage = _phonePermissionDeniedForever
+          ? 'Phone permission is permanently denied. Enable it from app settings.'
+          : 'Phone permission denied. Allow call access to load real call logs.';
       _safeNotifyListeners();
-      return;
+    } finally {
+      _isEnsuringCallPermission = false;
     }
-
-    _hasRequestedCallPermission = true;
-    final requested = await _permissionService.requestCallLogPermission();
-    _hasCallLogPermission = requested == AppPermissionStatus.granted;
-    _phonePermissionDeniedForever =
-        requested == AppPermissionStatus.permanentlyDenied;
-
-    await _syncPhoneAndMicPermissions();
-
-    if (_hasCallLogPermission) {
-      await loadDeviceCallLogs();
-      await _startCallStateMonitoring();
-      return;
-    }
-
-    _errorMessage = _phonePermissionDeniedForever
-        ? 'Phone permission is permanently denied. Enable it from app settings.'
-        : 'Phone permission denied. Allow call access to load real call logs.';
-    _safeNotifyListeners();
   }
 
   Future<void> requestCallPermissions() async {
@@ -212,6 +235,10 @@ class CallMonitoringController extends ChangeNotifier {
 
   Future<void> loadDeviceCallLogs({int limit = 200}) async {
     if (!_hasCallLogPermission) {
+      return;
+    }
+
+    if (_isLoadingDeviceCallLogs) {
       return;
     }
 
@@ -331,6 +358,10 @@ class CallMonitoringController extends ChangeNotifier {
       await startSession(phoneNumber: _phoneNumber);
     }
     await _predictAndPersist(chunk);
+  }
+
+  Future<String> transcribeAudio(PickedTranscriptFile audioFile) {
+    return _callDetectionService.transcribeAudio(audioFile);
   }
 
   Future<void> startDemoStream(TranscriptSourceService source) async {

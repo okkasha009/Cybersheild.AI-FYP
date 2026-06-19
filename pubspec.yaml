@@ -46,10 +46,13 @@ dependencies:
   # Required for explicit multipart image MIME types.
   http_parser: ^4.1.2
   speech_to_text: ^7.3.0
+  file_picker: ^11.0.2
   permission_handler: ^12.0.1
   telephony: ^0.2.0
   call_log: ^6.0.1
   phone_state: ^3.0.1
+  pdf: ^3.11.3
+  printing: ^5.14.2
 
 dev_dependencies:
   flutter_test:

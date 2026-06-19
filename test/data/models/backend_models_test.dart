@@ -126,6 +126,57 @@ void main() {
       expect(response.signals.length, 3);
       expect(response.recommendedAction, 'warn_user');
     });
+
+    test('parses wrapped payload from data object correctly', () {
+      final response = CallChunkPredictResponse.fromJson(<String, dynamic>{
+        'success': true,
+        'data': <String, dynamic>{
+          'label': 'scam',
+          'probability': 0.82,
+          'chunkRisk': 0.64,
+          'riskLevel': 'high',
+          'flags': <String>['otp request'],
+          'recommendedAction': 'warn_user',
+          'callSessionId': 'session-data-1',
+        },
+      });
+
+      expect(response.label, 'scam');
+      expect(response.probability, closeTo(0.82, 0.000001));
+      expect(response.chunkRisk, closeTo(0.64, 0.000001));
+      expect(response.probabilityPercent, closeTo(82.0, 0.000001));
+      expect(response.chunkRiskPercent, closeTo(64.0, 0.000001));
+      expect(response.riskLevel, 'high');
+      expect(response.flags, contains('otp request'));
+    });
+
+    test('uses probability for chunk risk when chunk risk is absent', () {
+      final response = CallChunkPredictResponse.fromJson(<String, dynamic>{
+        'label': 'scam',
+        'probability': 0.645,
+        'riskLevel': 'medium',
+        'flags': <String>['urgency'],
+      });
+
+      expect(response.probability, closeTo(0.645, 0.000001));
+      expect(response.chunkRisk, closeTo(0.645, 0.000001));
+      expect(response.probabilityPercent, closeTo(64.5, 0.000001));
+      expect(response.chunkRiskPercent, closeTo(64.5, 0.000001));
+    });
+
+    test('parses percentage strings safely', () {
+      final response = CallChunkPredictResponse.fromJson(<String, dynamic>{
+        'label': 'safe',
+        'probability': '82%',
+        'chunkRisk': '64.5%',
+        'riskLevel': 'low',
+      });
+
+      expect(response.probability, closeTo(0.82, 0.000001));
+      expect(response.chunkRisk, closeTo(0.645, 0.000001));
+      expect(response.probabilityPercent, closeTo(82.0, 0.000001));
+      expect(response.chunkRiskPercent, closeTo(64.5, 0.000001));
+    });
   });
 
   group('ReportScamResponse', () {

@@ -1,13 +1,16 @@
 import 'package:cybershield_ai/Screens/Admin/screens/admin_records_screen_base.dart';
 import 'package:cybershield_ai/data/services/admin_service.dart';
+import 'package:cybershield_ai/data/services/report_export_service.dart';
 import 'package:flutter/material.dart';
 
 class AdminCallsScreen extends StatelessWidget {
-  const AdminCallsScreen({
+  AdminCallsScreen({
     super.key,
     required this.records,
     required this.onRefresh,
   });
+
+  final ReportExportService _reportExportService = ReportExportService();
 
   final List<AdminScanRecord> records;
   final Future<void> Function() onRefresh;
@@ -22,6 +25,15 @@ class AdminCallsScreen extends StatelessWidget {
       records: records,
       onRefresh: onRefresh,
       showFlags: true,
+      onExportPdf: (visibleRecords) {
+        return _reportExportService.exportAdminRecordsPdf(
+          context: context,
+          reportTitle: 'Call Records Report',
+          contentLabel: 'Transcript',
+          records: visibleRecords,
+          includeFlags: true,
+        );
+      },
     );
   }
 }

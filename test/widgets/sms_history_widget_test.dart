@@ -108,9 +108,13 @@ void main() {
       find.byType(TextFormField).first,
       'Urgent! click this link now',
     );
-    await tester.tap(find.text('Check SMS'));
+    await tester.tap(find.text('Analyze SMS'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Potential Scam Detected'), findsOneWidget);
+    expect(find.text('Manual Analysis Result'), findsOneWidget);
+    expect(find.text('Label: SPAM'), findsOneWidget);
+    expect(find.text('Probability: 88.0%'), findsWidgets);
+    expect(find.text('Risk Level: high'), findsWidgets);
+    expect(find.text('Flags: suspicious link'), findsWidgets);
   });
 }

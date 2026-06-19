@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
+import 'package:cybershield_ai/core/constants/profile_form_options.dart';
+import 'package:cybershield_ai/core/utils/auth_validators.dart';
 import 'package:cybershield_ai/Screens/user/MainNavigation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -24,9 +26,9 @@ class _AdditionalInfoScreenState extends State<AdditionalInfoScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _fullNameController;
   final _phoneController = TextEditingController();
-  final _companyController = TextEditingController();
-  final _roleController = TextEditingController();
   final _focusController = TextEditingController();
+  String? _selectedOrganization;
+  String? _selectedRole;
   bool _isSaving = false;
 
   @override
@@ -39,8 +41,6 @@ class _AdditionalInfoScreenState extends State<AdditionalInfoScreen> {
   void dispose() {
     _fullNameController.dispose();
     _phoneController.dispose();
-    _companyController.dispose();
-    _roleController.dispose();
     _focusController.dispose();
     super.dispose();
   }
@@ -161,32 +161,46 @@ class _AdditionalInfoScreenState extends State<AdditionalInfoScreen> {
                           _buildInputField(
                             controller: _phoneController,
                             label: 'Phone Number',
-                            hint: '+1 555 123 4567',
+                            hint: '03XXXXXXXXX',
                             icon: Icons.phone_outlined,
                             keyboardType: TextInputType.phone,
                             validator: (value) {
+                              return AuthValidators.validatePakistaniPhone(
+                                value,
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 18),
+                          _buildDropdownField(
+                            value: _selectedOrganization,
+                            label: 'Organization',
+                            icon: Icons.business_outlined,
+                            hint: 'Select organization',
+                            options: ProfileFormOptions.organizationOptions,
+                            onChanged: (value) {
+                              setState(() {
+                                _selectedOrganization = value;
+                              });
+                            },
+                            validator: (value) {
                               if (value == null || value.trim().isEmpty) {
-                                return 'Phone number is required';
-                              }
-                              if (value.trim().length < 7) {
-                                return 'Enter a valid phone number';
+                                return 'Please select your organization';
                               }
                               return null;
                             },
                           ),
                           const SizedBox(height: 18),
-                          _buildInputField(
-                            controller: _companyController,
-                            label: 'Organization',
-                            hint: 'Company or team name',
-                            icon: Icons.business_outlined,
-                          ),
-                          const SizedBox(height: 18),
-                          _buildInputField(
-                            controller: _roleController,
+                          _buildDropdownField(
+                            value: _selectedRole,
                             label: 'Role',
-                            hint: 'e.g. Security Analyst',
                             icon: Icons.badge_outlined,
+                            hint: 'Select role',
+                            options: ProfileFormOptions.roleOptions,
+                            onChanged: (value) {
+                              setState(() {
+                                _selectedRole = value;
+                              });
+                            },
                             validator: (value) {
                               if (value == null || value.trim().isEmpty) {
                                 return 'Role helps us tailor alerts';
@@ -397,6 +411,101 @@ class _AdditionalInfoScreenState extends State<AdditionalInfoScreen> {
     );
   }
 
+  Widget _buildDropdownField({
+    required String? value,
+    required String label,
+    required String hint,
+    required IconData icon,
+    required List<String> options,
+    required ValueChanged<String?> onChanged,
+    String? Function(String?)? validator,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: AppColors.trustWhite,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          value: value,
+          isExpanded: true,
+          onChanged: onChanged,
+          validator: validator,
+          icon: Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: AppColors.mutedSteel,
+          ),
+          style: TextStyle(
+            color: AppColors.textPrimary,
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+          ),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(
+              color: AppColors.mutedSteel.withOpacity(0.6),
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+            ),
+            prefixIcon: Icon(icon, color: AppColors.mutedSteel, size: 20),
+            filled: true,
+            fillColor: Colors.white,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 16,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(
+                color: AppColors.mutedSteel.withOpacity(0.3),
+                width: 1.5,
+              ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: AppColors.brandCyan,
+                width: 2,
+              ),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: AppColors.threatRed,
+                width: 1.5,
+              ),
+            ),
+            focusedErrorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: AppColors.threatRed,
+                width: 2,
+              ),
+            ),
+            errorStyle: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          items: options
+              .map(
+                (option) => DropdownMenuItem<String>(
+                  value: option,
+                  child: Text(option),
+                ),
+              )
+              .toList(growable: false),
+        ),
+      ],
+    );
+  }
+
   Future<void> _saveProfile() async {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
@@ -414,13 +523,18 @@ class _AdditionalInfoScreenState extends State<AdditionalInfoScreen> {
       }
 
       final fullName = _fullNameController.text.trim();
+      final normalizedPhone = AuthValidators.normalizePakistaniPhone(
+        _phoneController.text,
+      );
+      final organization = (_selectedOrganization ?? '').trim();
+      final role = (_selectedRole ?? '').trim();
 
       await FirebaseFirestore.instance.collection('users').doc(uid).set({
         'fullName': fullName,
         'email': widget.email,
-        'phone': _phoneController.text.trim(),
-        'organization': _companyController.text.trim(),
-        'role': _roleController.text.trim(),
+        'phone': normalizedPhone,
+        'organization': organization,
+        'role': role,
         'protectionFocus': _focusController.text.trim(),
         'updatedAt': FieldValue.serverTimestamp(),
         'createdAt': FieldValue.serverTimestamp(),

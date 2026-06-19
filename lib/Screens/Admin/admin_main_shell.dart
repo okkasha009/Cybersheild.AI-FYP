@@ -1,12 +1,16 @@
 import 'package:cybershield_ai/Screens/Admin/screens/admin_calls_screen.dart';
 import 'package:cybershield_ai/Screens/Admin/screens/admin_dashboard_screen.dart';
 import 'package:cybershield_ai/Screens/Admin/screens/admin_images_screen.dart';
+import 'package:cybershield_ai/Screens/Admin/screens/admin_support_chat_screen.dart';
+import 'package:cybershield_ai/Screens/Admin/screens/admin_support_notifications_screen.dart';
 import 'package:cybershield_ai/Screens/Admin/screens/admin_sms_screen.dart';
 import 'package:cybershield_ai/Screens/Admin/screens/admin_support_threads_screen.dart';
 import 'package:cybershield_ai/Screens/Admin/screens/admin_users_screen.dart';
 import 'package:cybershield_ai/constant/colors/colors.dart';
 import 'package:cybershield_ai/data/services/admin_service.dart';
+import 'package:cybershield_ai/data/services/support_chat_service.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 class AdminMainShell extends StatefulWidget {
   const AdminMainShell({super.key});
@@ -71,6 +75,7 @@ class _AdminMainShellState extends State<AdminMainShell> {
         elevation: 0,
         title: Text(_titleForIndex(_currentIndex)),
         actions: [
+          _buildSupportNotificationAction(),
           IconButton(
             onPressed: _refreshData,
             icon: const Icon(Icons.refresh),
@@ -80,6 +85,90 @@ class _AdminMainShellState extends State<AdminMainShell> {
       ),
       body: _buildBody(),
       bottomNavigationBar: _buildBottomNavigation(),
+    );
+  }
+
+  Widget _buildSupportNotificationAction() {
+    final supportChatService = Provider.of<SupportChatService>(
+      context,
+      listen: false,
+    );
+
+    return StreamBuilder<int>(
+      stream: supportChatService.watchUnreadAdminNotificationCount(),
+      builder: (context, snapshot) {
+        final unreadCount = snapshot.data ?? 0;
+
+        return IconButton(
+          tooltip: 'Support notifications',
+          onPressed: () async {
+            final unreadThreads = await supportChatService
+                .watchUnreadAdminThreads()
+                .first;
+
+            if (!mounted) {
+              return;
+            }
+
+            if (unreadThreads.length == 1) {
+              final thread = unreadThreads.first;
+              await supportChatService.markThreadReadForAdmin(thread.threadId);
+
+              if (!mounted) {
+                return;
+              }
+
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AdminSupportChatScreen(thread: thread),
+                ),
+              );
+              return;
+            }
+
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const AdminSupportNotificationsScreen(),
+              ),
+            );
+          },
+          icon: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              const Icon(Icons.notifications_none_rounded),
+              if (unreadCount > 0)
+                Positioned(
+                  right: -6,
+                  top: -6,
+                  child: Container(
+                    constraints: const BoxConstraints(
+                      minWidth: 18,
+                      minHeight: 18,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.threatRed,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      unreadCount > 99 ? '99+' : unreadCount.toString(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AppColors.trustWhite,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        height: 1,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 

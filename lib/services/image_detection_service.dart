@@ -39,7 +39,7 @@ class ImageDetectionResult {
 
 class ImageDetectionService {
   // Dedicated image backend. Keep separate from SMS/call fraud backend.
-  static const String baseUrl = 'http://192.168.18.19:8002';
+  static const String baseUrl = 'http://192.168.0.102:8002';
 
   MediaType _detectImageMediaType(String imagePath) {
     final dotIndex = imagePath.lastIndexOf('.');

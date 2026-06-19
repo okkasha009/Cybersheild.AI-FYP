@@ -73,7 +73,9 @@ void main() {
       await controller.checkManualSms('urgent bank request');
 
       expect(controller.latestResult, isNotNull);
+      expect(controller.latestManualResult, isNotNull);
       expect(controller.latestResult!.label, 'spam');
+      expect(controller.latestManualResult!.label, 'spam');
       expect(controller.history, isNotEmpty);
       expect(controller.errorMessage, isNull);
     });
@@ -98,6 +100,7 @@ void main() {
       await controller.checkManualSms('test message');
 
       expect(controller.latestResult, isNull);
+      expect(controller.latestManualResult, isNull);
       expect(controller.errorMessage, isNotNull);
       expect(controller.errorMessage, contains('Backend unavailable'));
     });

@@ -8,6 +8,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   firebase_auth
   firebase_core
   permission_handler_windows
+  printing
   speech_to_text_windows
 )
 

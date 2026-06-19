@@ -1,13 +1,16 @@
 import 'package:cybershield_ai/Screens/Admin/screens/admin_records_screen_base.dart';
 import 'package:cybershield_ai/data/services/admin_service.dart';
+import 'package:cybershield_ai/data/services/report_export_service.dart';
 import 'package:flutter/material.dart';
 
 class AdminSmsScreen extends StatelessWidget {
-  const AdminSmsScreen({
+  AdminSmsScreen({
     super.key,
     required this.records,
     required this.onRefresh,
   });
+
+  final ReportExportService _reportExportService = ReportExportService();
 
   final List<AdminScanRecord> records;
   final Future<void> Function() onRefresh;
@@ -22,6 +25,15 @@ class AdminSmsScreen extends StatelessWidget {
       records: records,
       onRefresh: onRefresh,
       showFlags: false,
+      onExportPdf: (visibleRecords) {
+        return _reportExportService.exportAdminRecordsPdf(
+          context: context,
+          reportTitle: 'SMS Records Report',
+          contentLabel: 'Message Text',
+          records: visibleRecords,
+          includeFlags: false,
+        );
+      },
     );
   }
 }

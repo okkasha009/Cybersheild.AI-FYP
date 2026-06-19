@@ -53,13 +53,18 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _navigateFromAuthState() async {
-    await Future<void>.delayed(const Duration(seconds: 3));
+    final startedAt = DateTime.now();
+
     if (!mounted) {
       return;
     }
 
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
+      await _waitForMinimumSplash(startedAt);
+      if (!mounted) {
+        return;
+      }
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -69,8 +74,45 @@ class _SplashScreenState extends State<SplashScreen>
 
     try {
       final authService = Provider.of<AuthService>(context, listen: false);
-      final needsProfileForm = await authService.shouldGoToProfileForm(user.uid);
+      final refreshedUser = await authService.reloadCurrentUser();
 
+      if (refreshedUser == null) {
+        await _waitForMinimumSplash(startedAt);
+        if (!mounted) {
+          return;
+        }
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+        );
+        return;
+      }
+
+      final activeUser = refreshedUser;
+
+      if (authService.requiresEmailVerification(activeUser)) {
+        await FirebaseAuth.instance.signOut();
+        await _waitForMinimumSplash(startedAt);
+        if (!mounted) {
+          return;
+        }
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => LoginScreen(
+              initialEmail: (activeUser.email ?? '').trim(),
+              showEmailVerificationReminder: true,
+            ),
+          ),
+        );
+        return;
+      }
+
+      final needsProfileForm = await authService.shouldGoToProfileForm(
+        activeUser.uid,
+      );
+
+      await _waitForMinimumSplash(startedAt);
       if (!mounted) {
         return;
       }
@@ -80,9 +122,9 @@ class _SplashScreenState extends State<SplashScreen>
           context,
           MaterialPageRoute(
             builder: (_) => AdditionalInfoScreen(
-              fullName: (user.displayName ?? '').trim(),
-              email: (user.email ?? '').trim(),
-              uid: user.uid,
+              fullName: (activeUser.displayName ?? '').trim(),
+              email: (activeUser.email ?? '').trim(),
+              uid: activeUser.uid,
             ),
           ),
         );
@@ -97,11 +139,25 @@ class _SplashScreenState extends State<SplashScreen>
         return;
       }
 
+      await _waitForMinimumSplash(startedAt);
+      if (!mounted) {
+        return;
+      }
+
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
       );
     }
+  }
+
+  Future<void> _waitForMinimumSplash(DateTime startedAt) async {
+    const minimumSplash = Duration(milliseconds: 1200);
+    final elapsed = DateTime.now().difference(startedAt);
+    if (elapsed >= minimumSplash) {
+      return;
+    }
+    await Future<void>.delayed(minimumSplash - elapsed);
   }
 
   @override

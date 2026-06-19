@@ -10,7 +10,14 @@ import 'package:cybershield_ai/Screens/Admin/AdminLogin_Screen.dart';
 import 'package:provider/provider.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({
+    super.key,
+    this.initialEmail,
+    this.showEmailVerificationReminder = false,
+  });
+
+  final String? initialEmail;
+  final bool showEmailVerificationReminder;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -24,6 +31,25 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _isLoading = false;
   bool _isGoogleLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final initialEmail = widget.initialEmail?.trim();
+    if (initialEmail != null && initialEmail.isNotEmpty) {
+      _emailController.text = initialEmail;
+    }
+
+    if (widget.showEmailVerificationReminder) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        _showEmailVerificationReminder();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -581,6 +607,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
+      final authService = Provider.of<AuthService>(context, listen: false);
       final email = _emailController.text.trim();
       final password = _passwordController.text;
 
@@ -589,19 +616,61 @@ class _LoginScreenState extends State<LoginScreen> {
         password: password,
       );
 
-      if (cred.user != null && cred.user!.emailVerified == false) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Please verify your email before signing in.'),
-            backgroundColor: AppColors.warningAmber,
-            behavior: SnackBarBehavior.floating,
-          ),
+      var signedInUser = cred.user;
+      signedInUser = await authService.reloadCurrentUser() ?? signedInUser;
+
+      if (signedInUser == null) {
+        throw const AuthServiceException(
+          message: 'Could not find your account after sign in.',
         );
       }
 
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (context) => const MainNavigationScreen()),
+      final activeUser = signedInUser;
+
+      if (authService.requiresEmailVerification(activeUser)) {
+        if (mounted) {
+          _showEmailVerificationReminder();
+        }
+        await _showUnverifiedEmailDialog(
+          authService: authService,
+          user: activeUser,
+        );
+        await FirebaseAuth.instance.signOut();
+        return;
+      }
+
+      final needsProfileForm = await authService.shouldGoToProfileForm(
+        activeUser.uid,
+      );
+
+      if (!mounted) {
+        return;
+      }
+
+      if (needsProfileForm) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AdditionalInfoScreen(
+              fullName: (activeUser.displayName ?? '').trim(),
+              email: (activeUser.email ?? '').trim(),
+              uid: activeUser.uid,
+            ),
+          ),
+        );
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+        );
+      }
+    } on AuthServiceException catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+        ),
       );
     } on FirebaseAuthException catch (e) {
       final message = e.message ?? 'Sign in failed';
@@ -623,6 +692,99 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  void _showEmailVerificationReminder() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Please verify your email before logging in.'),
+        backgroundColor: AppColors.warningAmber,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _showUnverifiedEmailDialog({
+    required AuthService authService,
+    required User user,
+  }) async {
+    final email = (user.email ?? '').trim();
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.brandNavy,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: AppColors.brandCyan.withOpacity(0.35),
+              width: 1.2,
+            ),
+          ),
+          title: const Text(
+            'Verify your email',
+            style: TextStyle(
+              color: AppColors.trustWhite,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          content: Text(
+            email.isEmpty
+                ? 'Please verify your email before logging in.'
+                : 'Please verify your email before logging in.\n\nWe can resend the verification link to $email.',
+            style: TextStyle(
+              color: AppColors.trustWhite.withOpacity(0.9),
+              height: 1.4,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                try {
+                  await authService.sendVerificationEmail(user);
+                  if (!mounted) {
+                    return;
+                  }
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text(
+                        'Verification email sent. Please check your inbox.',
+                      ),
+                      backgroundColor: AppColors.safeGreen,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                } on AuthServiceException catch (e) {
+                  if (!mounted) {
+                    return;
+                  }
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(e.message),
+                      backgroundColor: AppColors.threatRed,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+              child: const Text(
+                'Resend email',
+                style: TextStyle(color: AppColors.brandCyan),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandCyan,
+                foregroundColor: AppColors.brandNavy,
+              ),
+              child: const Text('OK'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _handleGoogleSignIn() async {

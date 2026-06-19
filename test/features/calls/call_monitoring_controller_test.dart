@@ -6,6 +6,7 @@ import 'package:cybershield_ai/data/services/call_action_service.dart';
 import 'package:cybershield_ai/data/services/call_detection_service.dart';
 import 'package:cybershield_ai/data/services/call_log_service.dart';
 import 'package:cybershield_ai/data/services/call_monitor_service.dart';
+import 'package:cybershield_ai/data/services/file_upload_service.dart';
 import 'package:cybershield_ai/data/services/health_service.dart';
 import 'package:cybershield_ai/data/services/permission_service.dart';
 import 'package:cybershield_ai/data/services/report_service.dart';
@@ -31,6 +32,11 @@ class _FakeCallDetectionService implements CallDetectionService {
       recommendedAction: 'warn_user',
       callSessionId: 'session-test-1',
     );
+  }
+
+  @override
+  Future<String> transcribeAudio(PickedTranscriptFile audioFile) async {
+    return 'fake transcript';
   }
 }
 

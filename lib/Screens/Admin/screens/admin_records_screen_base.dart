@@ -15,6 +15,7 @@ class AdminRecordsScreenBase extends StatefulWidget {
     required this.records,
     required this.onRefresh,
     this.showFlags = true,
+    this.onExportPdf,
   });
 
   final String title;
@@ -24,6 +25,7 @@ class AdminRecordsScreenBase extends StatefulWidget {
   final List<AdminScanRecord> records;
   final Future<void> Function() onRefresh;
   final bool showFlags;
+  final Future<void> Function(List<AdminScanRecord> visibleRecords)? onExportPdf;
 
   @override
   State<AdminRecordsScreenBase> createState() => _AdminRecordsScreenBaseState();
@@ -32,6 +34,7 @@ class AdminRecordsScreenBase extends StatefulWidget {
 class _AdminRecordsScreenBaseState extends State<AdminRecordsScreenBase> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  bool _isExportingPdf = false;
 
   @override
   void dispose() {
@@ -52,6 +55,21 @@ class _AdminRecordsScreenBaseState extends State<AdminRecordsScreenBase> {
           AdminSectionHeader(
             title: widget.title,
             subtitle: widget.subtitle,
+            trailing: widget.onExportPdf == null
+                ? null
+                : OutlinedButton.icon(
+                    onPressed: _isExportingPdf
+                        ? null
+                        : () => _exportPdf(filteredRecords),
+                    icon: _isExportingPdf
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                    label: const Text('Export PDF'),
+                  ),
           ),
           const SizedBox(height: 12),
           AdminSearchField(
@@ -88,6 +106,39 @@ class _AdminRecordsScreenBaseState extends State<AdminRecordsScreenBase> {
     );
   }
 
+  Future<void> _exportPdf(List<AdminScanRecord> filteredRecords) async {
+    final onExportPdf = widget.onExportPdf;
+    if (onExportPdf == null || _isExportingPdf) {
+      return;
+    }
+
+    setState(() {
+      _isExportingPdf = true;
+    });
+
+    try {
+      await onExportPdf(filteredRecords);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('PDF export failed. Please try again.'),
+          backgroundColor: AppColors.threatRed,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isExportingPdf = false;
+        });
+      }
+    }
+  }
+
   Widget _buildEmptyState() {
     return Container(
       width: double.infinity,
@@ -114,6 +165,7 @@ class _AdminRecordsScreenBaseState extends State<AdminRecordsScreenBase> {
 
     return records.where((record) {
       return record.userId.toLowerCase().contains(query) ||
+          record.userName.toLowerCase().contains(query) ||
           record.userEmail.toLowerCase().contains(query) ||
           record.label.toLowerCase().contains(query) ||
           record.riskLevel.toLowerCase().contains(query) ||

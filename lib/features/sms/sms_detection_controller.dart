@@ -46,12 +46,15 @@ class SmsDetectionController extends ChangeNotifier {
   bool _isLoadingHistory = false;
   bool _isLoadingDeviceSms = false;
   bool _isBackendHealthy = true;
+  bool _isCheckingBackendHealth = false;
+  bool _isEnsuringSmsPermission = false;
   bool _isDisposed = false;
   bool _hasSmsPermission = false;
   bool _smsPermissionDeniedForever = false;
   bool _hasRequestedSmsPermission = false;
   String? _errorMessage;
   SmsPredictResponse? _latestResult;
+  SmsPredictResponse? _latestManualResult;
   List<ScanHistoryItem> _history = <ScanHistoryItem>[];
   List<DeviceSmsLog> _deviceSmsLogs = <DeviceSmsLog>[];
   final Set<String> _analyzingDeviceSmsIds = <String>{};
@@ -67,6 +70,7 @@ class SmsDetectionController extends ChangeNotifier {
   bool get smsPermissionDeniedForever => _smsPermissionDeniedForever;
   String? get errorMessage => _errorMessage;
   SmsPredictResponse? get latestResult => _latestResult;
+  SmsPredictResponse? get latestManualResult => _latestManualResult;
   List<ScanHistoryItem> get history => _history;
   List<DeviceSmsLog> get deviceSmsLogs => _deviceSmsLogs;
   bool get automaticScanEnabled => _automaticScanEnabled;
@@ -85,6 +89,10 @@ class SmsDetectionController extends ChangeNotifier {
   }
 
   Future<void> loadHistory() async {
+    if (_isLoadingHistory) {
+      return;
+    }
+
     final uid = _auth.currentUser?.uid;
     if (uid == null) {
       _history = <ScanHistoryItem>[];
@@ -114,58 +122,74 @@ class SmsDetectionController extends ChangeNotifier {
   }
 
   Future<void> checkBackendHealth() async {
+    if (_isCheckingBackendHealth) {
+      return;
+    }
+
+    _isCheckingBackendHealth = true;
     try {
       _isBackendHealthy = await _healthService.checkHealth();
     } catch (_) {
       _isBackendHealthy = false;
+    } finally {
+      _isCheckingBackendHealth = false;
+      _safeNotifyListeners();
     }
-    _safeNotifyListeners();
   }
 
   Future<void> ensureSmsPermissionAndLoad({bool forceRequest = false}) async {
-    if (!_permissionService.isAndroid || !_smsLogService.isSupported) {
-      _hasSmsPermission = false;
-      _smsPermissionDeniedForever = false;
-      _deviceSmsLogs = <DeviceSmsLog>[];
-      _safeNotifyListeners();
+    if (_isEnsuringSmsPermission) {
       return;
     }
 
-    final current = await _permissionService.getSmsPermissionStatus();
-    if (current == AppPermissionStatus.granted) {
-      _hasSmsPermission = true;
-      _smsPermissionDeniedForever = false;
-      if (_deviceSmsLogs.isEmpty) {
-        await loadDeviceSmsLogs();
-      } else {
+    _isEnsuringSmsPermission = true;
+    try {
+      if (!_permissionService.isAndroid || !_smsLogService.isSupported) {
+        _hasSmsPermission = false;
+        _smsPermissionDeniedForever = false;
+        _deviceSmsLogs = <DeviceSmsLog>[];
         _safeNotifyListeners();
+        return;
       }
-      return;
-    }
 
-    if (!forceRequest && _hasRequestedSmsPermission) {
-      _hasSmsPermission = false;
+      final current = await _permissionService.getSmsPermissionStatus();
+      if (current == AppPermissionStatus.granted) {
+        _hasSmsPermission = true;
+        _smsPermissionDeniedForever = false;
+        if (_deviceSmsLogs.isEmpty) {
+          await loadDeviceSmsLogs();
+        } else {
+          _safeNotifyListeners();
+        }
+        return;
+      }
+
+      if (!forceRequest && _hasRequestedSmsPermission) {
+        _hasSmsPermission = false;
+        _smsPermissionDeniedForever =
+            current == AppPermissionStatus.permanentlyDenied;
+        _safeNotifyListeners();
+        return;
+      }
+
+      _hasRequestedSmsPermission = true;
+      final requested = await _permissionService.requestSmsPermission();
+      _hasSmsPermission = requested == AppPermissionStatus.granted;
       _smsPermissionDeniedForever =
-          current == AppPermissionStatus.permanentlyDenied;
+          requested == AppPermissionStatus.permanentlyDenied;
+
+      if (_hasSmsPermission) {
+        await loadDeviceSmsLogs();
+        return;
+      }
+
+      _errorMessage = _smsPermissionDeniedForever
+          ? 'SMS permission is permanently denied. Enable it from app settings.'
+          : 'SMS permission denied. Allow SMS access to load real device messages.';
       _safeNotifyListeners();
-      return;
+    } finally {
+      _isEnsuringSmsPermission = false;
     }
-
-    _hasRequestedSmsPermission = true;
-    final requested = await _permissionService.requestSmsPermission();
-    _hasSmsPermission = requested == AppPermissionStatus.granted;
-    _smsPermissionDeniedForever =
-        requested == AppPermissionStatus.permanentlyDenied;
-
-    if (_hasSmsPermission) {
-      await loadDeviceSmsLogs();
-      return;
-    }
-
-    _errorMessage = _smsPermissionDeniedForever
-        ? 'SMS permission is permanently denied. Enable it from app settings.'
-        : 'SMS permission denied. Allow SMS access to load real device messages.';
-    _safeNotifyListeners();
   }
 
   Future<void> requestSmsPermission() async {
@@ -178,6 +202,10 @@ class SmsDetectionController extends ChangeNotifier {
 
   Future<void> loadDeviceSmsLogs({int limit = 200}) async {
     if (!_hasSmsPermission) {
+      return;
+    }
+
+    if (_isLoadingDeviceSms) {
       return;
     }
 
@@ -298,12 +326,14 @@ class SmsDetectionController extends ChangeNotifier {
 
     _isChecking = true;
     _errorMessage = null;
+    _latestManualResult = null;
     _safeNotifyListeners();
 
     try {
       final request = SmsPredictRequest(text: trimmed);
       final response = await _smsDetectionService.predictSms(request);
       _latestResult = response;
+      _latestManualResult = response;
 
       final now = DateTime.now();
       final item = ScanHistoryItem(
